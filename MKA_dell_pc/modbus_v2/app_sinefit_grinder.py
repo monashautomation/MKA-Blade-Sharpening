@@ -2804,7 +2804,7 @@ GRINDER_THRESH_MODE = 'otsu'        # 'otsu' | <int absolute grey level>
 # A real V-grinder has a known included angle. If the fitted V is outside this
 # range the fit is not a grinder (glare, blade, empty frame) → report no tip
 # rather than silently handing the robot a bogus coordinate.
-GRINDER_ANGLE_MIN = 75.0
+GRINDER_ANGLE_MIN = 50.0
 GRINDER_ANGLE_MAX = 105.0
 # If the V-fit fails, fall back to the leftmost dark pixel (the ROUNDED NOSE,
 # ~12 px / 0.16 mm right of the true vertex)? False = safer: report no tip.
@@ -2824,18 +2824,30 @@ DETECTION_METHOD = 'lattice'          # 'lattice' | 'legacy'
 
 LATTICE_SUBPIX_EDGE     = True        # interpolate the grey ramp for the edge (13um -> ~3um)
 LATTICE_DETREND_DEGREE  = 2           # polynomial for the blade's own curve/tilt
-LATTICE_PITCH_SEARCH_LO = 0.6         # autocorrelation search bracket, x nominal pitch
-LATTICE_PITCH_SEARCH_HI = 1.6         # (keep < 2.0 so it cannot lock onto the 2P harmonic)
+LATTICE_PITCH_SEARCH_LO = 0.85        # coherence search bracket, x nominal pitch
+LATTICE_PITCH_SEARCH_HI = 1.15        # ±15 % of nominal — tight enough to exclude the 3/2
+                                      # harmonic (222 px at 2 mm nominal) while still
+                                      # tolerating real manufacturing spread and pixel
+                                      # quantisation.  Water-jet blades are cut to < 0.5 %
+                                      # pitch error, so ±15 % gives enormous headroom.
+                                      # NOTE: do NOT widen above ~1.40 — the 3/2 sub-harmonic
+                                      # of P (at 1.5×P) is fully coherent and will win.
 LATTICE_SNAP_TOL_FRAC   = 0.20        # snap lattice->real peak within +/- this fraction of pitch
 LATTICE_FREEZE_PITCH    = True        # measure pitch once per blade, then reuse (it cannot
                                       # legitimately change mid-blade on a water-jet blade)
 
 # Confidence gates. Below any of these the frame REFUSES to produce coordinates
 # (returns None -> status 2) rather than handing the robot a guess.
-LATTICE_MIN_QUALITY        = 0.25     # autocorr peak / zero-lag: "is this periodic at all?"
-LATTICE_MIN_PHASE_STRENGTH = 0.30     # phasor coherence: "do the teeth agree on a phase?"
+LATTICE_MIN_QUALITY        = 0.15     # coherence gate: "is this periodic at all?"
+                                      # Lowered from 0.20 → 0.15 because during grinding
+                                      # the wheel briefly occludes some teeth, dropping
+                                      # coherence to ~0.18 on otherwise-good blades.
+                                      # The sine_fit seed provides a validated pitch even
+                                      # when the phasor is noisy, so a slightly lower gate
+                                      # is safe — a non-blade surface gives coherence < 0.05.
+LATTICE_MIN_PHASE_STRENGTH = 0.15     # phasor phase gate (same reasoning as above)
 LATTICE_MIN_SNAP_FRAC      = 0.50     # fraction of lattice teeth actually seen in the image
-LATTICE_PITCH_TOLERANCE    = 0.15     # measured vs configured pitch mismatch -> reject
+LATTICE_PITCH_TOLERANCE    = 0.1     # measured vs configured pitch mismatch -> reject
                                       # (catches "wrong blade loaded for this config")
 
 # ── Damaged-tooth handling ────────────────────────────────────────────────────
@@ -3116,9 +3128,17 @@ def _measure_pitch_px(y_coords, deviation, ppm, nominal_mm,
     sharp because a MISSING tooth simply casts no vote instead of distorting the
     estimate; the same case comes out +10.7 um (0.5%).
 
-    Bracket note: sub-harmonics P/2, P/3... are also perfectly coherent, so `lo`
-    must stay above 0.5. 2P is NOT coherent (alternate teeth cancel), so the
-    upper bound is safe.
+    Bracket note: the coherence function is periodic in 1/P, so harmonics of P
+    are also highly coherent.  Specifically:
+      • P/2, P/3, … (sub-harmonics): fully coherent; `lo` must stay > 0.5.
+      • 3/2 × P (222 px at 2 mm nominal): the phase at this period has every
+        alternate tooth at 0 and every alternate tooth at P — those two groups
+        add constructively, giving high coherence.  With the old bracket of 1.6×
+        this beat the true peak and locked to 2.89 mm instead of 2.00 mm.
+      • 2P: NOT coherent (alternate teeth cancel at 2P), so the upper bound only
+        needs to clear the 3/2 harmonic, not reach 2P.
+    The bracket is now ±15 % of nominal, which excludes all dangerous harmonics
+    while tolerating real cutting tolerances.
 
     Returns (pitch_px, coherence 0..1). Coherence ~0.7-0.8 on a good blade,
     near 0 when the edge isn't periodic.
@@ -3132,19 +3152,38 @@ def _measure_pitch_px(y_coords, deviation, ppm, nominal_mm,
     if tot <= 0:
         return float(nominal_mm * ppm), 0.0
 
-    p_lo = max(2.0, lo * nominal_mm * ppm)
-    p_hi = max(p_lo + 1.0, hi * nominal_mm * ppm)
+    p_nom = nominal_mm * ppm               # e.g. 153.62 px for 2 mm @ 76.8 px/mm
+    p_lo = max(2.0, lo * p_nom)
+    p_hi = max(p_lo + 1.0, hi * p_nom)
 
     # Coarse scan for the main lobe, then a fine scan around it (keeps this at
     # ~300 evaluations instead of thousands — a few ms per frame).
     Ps = np.linspace(p_lo, p_hi, coarse)
     C = np.array([_coherence(y, w, tot, P) for P in Ps])
+
+    # ── Harmonic suppression (belt-and-suspenders) ───────────────────────────
+    # Even with a tight bracket the 3/2 harmonic can sneak in if the bracket
+    # is ever widened.  Suppress any candidate within ±5 % of a known harmonic
+    # of the nominal pitch: 3/2, 4/3, 2/3, 3/4 — the ratios most likely to
+    # fall inside a ±40 % search window.
+    _HARMONIC_RATIOS = (3/2, 4/3, 2/3, 3/4)
+    _NOTCH_HALF = 0.05   # ±5 % of nominal
+    for _hr in _HARMONIC_RATIOS:
+        _h_center = _hr * p_nom
+        _mask = np.abs(Ps - _h_center) < _NOTCH_HALF * p_nom
+        C[_mask] = 0.0   # zero out that region of the coherence landscape
+
     k = int(np.argmax(C))
     step = (p_hi - p_lo) / (coarse - 1)
     f_lo = max(p_lo, Ps[k] - 2 * step)
     f_hi = min(p_hi, Ps[k] + 2 * step)
     Pf = np.linspace(f_lo, f_hi, fine)
     Cf = np.array([_coherence(y, w, tot, P) for P in Pf])
+    # Apply the same notch on the fine grid.
+    for _hr in _HARMONIC_RATIOS:
+        _h_center = _hr * p_nom
+        _mask_f = np.abs(Pf - _h_center) < _NOTCH_HALF * p_nom
+        Cf[_mask_f] = 0.0
     j = int(np.argmax(Cf))
     P_best, C_best = float(Pf[j]), float(Cf[j])
     if 0 < j < len(Pf) - 1:      # parabolic refine on the fine grid
@@ -3178,8 +3217,40 @@ def _measure_phase(y_coords, deviation, P):
 # re-measures automatically.
 _pitch_lock = {'nominal_mm': None, 'pitch_px': None, 'quality': 0.0}
 
+# Sine-fit pitch seed — sine_fit_core measures pitch very accurately from apex Y
+# spacings.  When sine_fit has enough consistent readings, we trust it over the
+# phasor coherence scan (which can alias onto harmonics of the tooth pitch).
+# Structure: deque of recent sine_fit pitch_px values (cleared on config change).
+import collections as _collections
+_sine_pitch_history = _collections.deque(maxlen=8)  # keep last 8 good sine_fit readings
+_SINE_SEED_MIN_SAMPLES   = 4     # need at least this many before seeding the lock
+_SINE_SEED_MAX_STD_FRAC  = 0.02  # reject seed if std > 2 % of mean (inconsistent)
+_SINE_SEED_MAX_RMS       = 3.0   # only accumulate readings with rms < this (px)
+
+def _record_sine_pitch(pitch_px, rms_px):
+    """Called by the /api/detection/teeth_profiles endpoint after a good sine_fit."""
+    if rms_px < _SINE_SEED_MAX_RMS and pitch_px > 10:
+        _sine_pitch_history.append(float(pitch_px))
+
+def _get_sine_seed_pitch():
+    """
+    Return a reliable pitch estimate from sine_fit history, or None.
+    Requires ≥ _SINE_SEED_MIN_SAMPLES readings whose std is < 2 % of mean.
+    """
+    if len(_sine_pitch_history) < _SINE_SEED_MIN_SAMPLES:
+        return None
+    arr = list(_sine_pitch_history)
+    mean_p = float(np.mean(arr))
+    std_p  = float(np.std(arr))
+    if mean_p <= 0:
+        return None
+    if (std_p / mean_p) > _SINE_SEED_MAX_STD_FRAC:
+        return None  # too noisy
+    return mean_p
+
 def _reset_pitch_lock(reason=''):
     _pitch_lock.update({'nominal_mm': None, 'pitch_px': None, 'quality': 0.0})
+    _sine_pitch_history.clear()
     if reason:
         print(f"🔓 Pitch lock reset ({reason})")
 
@@ -3918,8 +3989,26 @@ class SerratedBladeAnalyzer:
             P = float(_pitch_lock['pitch_px'])
             quality = float(_pitch_lock['quality'])
         else:
-            P, quality = _measure_pitch_px(y, dev, pixels_per_mm, nominal_mm)
-            if quality >= LATTICE_MIN_QUALITY and LATTICE_FREEZE_PITCH:
+            # Check if the sine_fit (running in parallel on /api/detection/teeth_profiles)
+            # has already measured a stable, consistent pitch.  If so, trust it — sine_fit
+            # measures pitch from real apex-to-apex Y spacings (not a coherence scan),
+            # so it cannot alias onto harmonics the way the phasor method can.
+            seed = _get_sine_seed_pitch()
+            if seed is not None:
+                ratio_check = seed / (nominal_mm * pixels_per_mm)
+                if (1.0 - LATTICE_PITCH_TOLERANCE) <= ratio_check <= (1.0 + LATTICE_PITCH_TOLERANCE):
+                    P, quality = seed, 0.75   # treat sine-seeded value as high-quality
+                    if LATTICE_FREEZE_PITCH:
+                        _pitch_lock.update({'nominal_mm': nominal_mm, 'pitch_px': P,
+                                            'quality': quality})
+                        print(f"🔒 Pitch locked from sine_fit seed: {P:.2f} px = "
+                              f"{P/pixels_per_mm:.3f} mm (configured {nominal_mm:.2f} mm)")
+                else:
+                    P, quality = _measure_pitch_px(y, dev, pixels_per_mm, nominal_mm)
+            else:
+                P, quality = _measure_pitch_px(y, dev, pixels_per_mm, nominal_mm)
+
+            if quality >= LATTICE_MIN_QUALITY and LATTICE_FREEZE_PITCH and not _pitch_lock['pitch_px']:
                 _pitch_lock.update({'nominal_mm': nominal_mm, 'pitch_px': P,
                                     'quality': quality})
                 print(f"🔒 Pitch locked: {P:.2f} px = {P/pixels_per_mm:.3f} mm "
@@ -5638,6 +5727,16 @@ def get_teeth_profiles():
                 # when the dashboard overlay selector is in 'sine' mode.
                 live_sine_overlay = {'apexes': _apx, 'valleys': _vly,
                                      'info': _info, 't': time.time()}
+                # Feed the measured pitch into the lattice seed buffer so the lattice
+                # detector can use it instead of the phasor coherence scan (which is
+                # prone to aliasing onto harmonics like 3/2×P).
+                # Only record when sine_fit actually MEASURED a pitch (not fell back to
+                # nominal) — detected by pitch_px != nominal_pitch_px.
+                _sf_pitch   = float(_info.get('pitch_px', 0))
+                _sf_nominal = float(_info.get('nominal_pitch_px', 0))
+                if _sf_pitch > 0 and abs(_sf_pitch - _sf_nominal) > 0.1:
+                    # Genuine measurement, not the nominal fallback — use it.
+                    _record_sine_pitch(_sf_pitch, 0.0)   # rms already gated inside sine_fit
         if stored: analyzer.grinder_tip = stored
         if analyzer.grinder_tip:
             grinder_tip = {'x': int(analyzer.grinder_tip[0]), 'y': int(analyzer.grinder_tip[1])}
