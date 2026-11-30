@@ -47,6 +47,35 @@ REG_POS_SEQ = 167       # +1 every time the position below is published
 REG_POS_X = 168         # x100 mm signed, grind_coord X relative to the scan origin
 REG_POS_Y = 169         # x100 mm signed, grind_coord Y relative to the scan origin
 REG_POS_Z = 170         # x100 mm signed, grind_coord Z relative to the scan origin
+# X and Y are 32-bit (low word in 168/169, high word here): one 16-bit register
+# at 0.01 mm only reaches +/-327.67 mm, so longer blades wrapped round and the scan broke.
+REG_POS_X_HI = 172      # high 16 bits of X x100
+REG_POS_Y_HI = 173      # high 16 bits of Y x100
+REG_POS_FORMAT = 174    # Robot -> PC: 2 = X/Y are 32-bit (this program)
+POS_FORMAT_32 = 2
+
+# --- Cutting motion (set on the dashboard, read before EVERY cut) ------------
+REG_CUT_MODE = 175      # PC -> Robot: 0 = up & down sweep (stepped), 1 = direct in (plunge)
+REG_PLUNGE_VEL = 176    # x100 mm/s  feed speed of the direct-in plunge
+REG_PLUNGE_DWELL = 177  # x10 s      dwell at full depth (spark-out)
+REG_PLUNGE_Z = 178      # x100 mm signed: height on the wheel, offset from the sweep centre
+# Up & down sweep speeds (live: read at the start of every cut, 0 = default below)
+REG_SWEEP_UP_VEL = 179    # x100 mm/s  up stroke (+Z) at constant depth
+REG_SWEEP_DOWN_VEL = 180  # x100 mm/s  down stroke (-Z) that also steps the depth
+REG_SPARK_VEL = 181       # x100 mm/s  finishing spark-out pass
+# Robot -> PC: the speeds the LAST cut actually used (x100 mm/s, 0 = no cut yet)
+REG_USED_UP_VEL = 182
+REG_USED_DOWN_VEL = 183
+REG_USED_SPARK_VEL = 184
+REG_USED_PLUNGE_VEL = 185
+SWEEP_UP_DEFAULT = 3.0      # = the speeds this program always used before
+SWEEP_DOWN_DEFAULT = 5.0
+SPARK_DEFAULT = 10.0
+PLUNGE_STEP_MAX = 5.0       # depth step at the bottom of a stroke never faster than this
+SWEEP_VEL_MIN = 0.2
+SWEEP_VEL_MAX = 50.0
+CUT_SWEEP = 0
+CUT_DIRECT = 1
 REG_AXIS_MAP = 171      # PC -> Robot: bit0 swap X/Y, bit1 invert along-blade, bit2 invert lateral
 
 # Command codes
@@ -104,6 +133,19 @@ def s16(v):
 
 def u16(v):
     return int(round(v)) & 0xFFFF
+
+def read_vel(reg, default, lo, hi):
+    # x100 mm/s register -> mm/s; 0 (PC never wrote it) = default; clamped to [lo, hi]
+    v = get_modbus_slave(reg) / 100.0
+    if v <= 0:
+        return default
+    return min(max(v, lo), hi)
+
+def put32(reg_lo, reg_hi, v):
+    # signed 32-bit value over two registers; high word first, low word second
+    v = int(round(v))
+    set_modbus_slave(reg_hi, (v >> 16) & 0xFFFF)
+    set_modbus_slave(reg_lo, v & 0xFFFF)
 
 # --- position publishing (REG 167-170) ---------------------------------------
 # The PC uses this to place every scan frame on the blade, and during grinding
@@ -168,8 +210,8 @@ def publish_pos():
     if pos_origin is None:
         return 0
     p = get_current_posx(ref=grind_coord)[0]
-    set_modbus_slave(REG_POS_X, u16((p[0] - pos_origin[0]) * 100))
-    set_modbus_slave(REG_POS_Y, u16((p[1] - pos_origin[1]) * 100))
+    put32(REG_POS_X, REG_POS_X_HI, (p[0] - pos_origin[0]) * 100)
+    put32(REG_POS_Y, REG_POS_Y_HI, (p[1] - pos_origin[1]) * 100)
     set_modbus_slave(REG_POS_Z, u16((p[2] - pos_origin[2]) * 100))
     pos_seq = (pos_seq % 30000) + 1
     set_modbus_slave(REG_POS_SEQ, pos_seq)   # written LAST: a new seq means X/Y/Z are fresh
@@ -376,7 +418,7 @@ def scan_blade():
     length = get_modbus_slave(REG_SCAN_LENGTH) / 10.0
     pre = get_modbus_slave(REG_SCAN_PRE) / 100.0
     tp_log("Scan: step " + str(step) + " length " + str(length) + " pre " + str(pre))
-    if step < 0.5 or step > 20 or length <= 0 or length > 800 or pre < 0 or pre > 20:
+    if step < 0.5 or step > 20 or length <= 0 or length > 1000 or pre < 0 or pre > 20:
         tp_log("Scan: invalid settings - not scanning")
         return False
     set_modbus_slave(REG_GRIND_READY, 0)
@@ -561,10 +603,42 @@ def grind_v1():
         #movel(posx(0,-30,0,0,0,0), 20, 20, ref=grind_coord, mod=DR_MV_MOD_REL)
         movel(grinder_app, 50, 20)
 
+def direct_cut(start, val_y, depth, detection_depth, diag_ref, z_limit):
+    # "Direct in": go to the chosen height on the wheel, approach fast to just short
+    # of the current valley floor, then feed STRAIGHT in to the target depth at the
+    # dashboard speed, dwell, and back straight out. No up/down sweeping.
+    p_vel = read_vel(REG_PLUNGE_VEL, 0.5, 0.05, 10.0)
+    set_modbus_slave(REG_USED_PLUNGE_VEL, int(round(p_vel * 100)))   # dashboard shows what this cut used
+    p_dwell = min(max(get_modbus_slave(REG_PLUNGE_DWELL) / 10.0, 0.0), 10.0)
+    p_z = min(max(s16(get_modbus_slave(REG_PLUNGE_Z)) / 100.0, -z_limit), z_limit)
+    tp_log("Direct-in cut: feed " + str(p_vel) + " mm/s, dwell " + str(p_dwell) + " s, height " + str(p_z) + " mm")
+    level = add_pose(start, ax(0, 0, p_z))                  # plunge height on the wheel
+    safe_movel(posx(level), vel=50, acc=50, ref=grind_coord)
+    at_tip = add_pose(level, ax(0, val_y))                  # tooth tips at the grinder
+    safe_movel(posx(at_tip), vel=50, acc=50, ref=grind_coord)
+    fast_to = max(0.0, min(detection_depth - 0.3, depth - 0.3))
+    if fast_to > 0:
+        # fast to 0.3 mm short of the current floor (no contact yet)
+        safe_movel(posx(add_pose(at_tip, ax(0, fast_to))), vel=50, acc=50, ref=grind_coord)
+    if depth > 0:
+        target = add_pose(at_tip, ax(0, depth))
+        amovel(posx(target), vel=p_vel, acc=max(2.0 * p_vel, 2.0), ref=grind_coord)   # slow straight feed
+        while check_motion() != 0:
+            if get_modbus_slave(REG_STATUS) == 0:          # STOP during the slow feed
+                stop(DR_SSTOP)
+                raise ProcessAborted()
+            wait(0.05)
+        wait(p_dwell)                                       # spark-out at full depth
+        now = get_current_posx(ref=grind_coord)[0]
+        tp_log("DIAG direct: cmd_depth=" + str(depth) + " actual_depth=" + str(dlat(now, diag_ref) - val_y))
+    else:
+        tp_log("0 depth cut")
+    safe_movel(posx(level), vel=100, acc=100, ref=grind_coord)  # straight back out (lateral only)
+
 def grind_v2():
     #Diagonal depth cuts, frame move
     # --- tuning (grind_v2) ---
-    move_range = 15
+    move_range = 10
     offset = 0
     pass_options = [30,29,28,27,26,25,24,23,22,21,20,19,18,17,16,15,14,13,12,11,10,9,8,7,6,5,4,3,2,1]
     cut_min = 0.2
@@ -631,6 +705,25 @@ def grind_v2():
                     approach_frame_start = add_pose(diag_ref, delta_x)
                     wait(5)
                     safe_movel(posx(approach_frame_start), vel=250, acc=100, ref=grind_coord)
+                    if get_modbus_slave(REG_CUT_MODE) == CUT_DIRECT:
+                        direct_cut(approach_frame_start, val_y, depth, detection_depth, diag_ref, move_range / 2)
+                        safe_movel(posx(approach_frame_start), vel=400, acc=200, ref=grind_coord)
+                        wait(1)
+                        publish_pos()                           # PC computes the next move from here
+                        set_modbus_slave(REG_GRIND, 0)
+                        wait(0.5)
+                        continue
+                    # ---- up & down sweep (stepped depth cuts) ----
+                    # Speeds are read HERE, once per cut, so a dashboard change applies from
+                    # the next valley and one valley is never cut at two different speeds.
+                    up_vel = read_vel(REG_SWEEP_UP_VEL, SWEEP_UP_DEFAULT, SWEEP_VEL_MIN, SWEEP_VEL_MAX)
+                    down_vel = read_vel(REG_SWEEP_DOWN_VEL, SWEEP_DOWN_DEFAULT, SWEEP_VEL_MIN, SWEEP_VEL_MAX)
+                    spark_vel = read_vel(REG_SPARK_VEL, SPARK_DEFAULT, SWEEP_VEL_MIN, SWEEP_VEL_MAX)
+                    step_vel = min(PLUNGE_STEP_MAX, down_vel)    # pure depth step at the bottom
+                    set_modbus_slave(REG_USED_UP_VEL, int(round(up_vel * 100)))
+                    set_modbus_slave(REG_USED_DOWN_VEL, int(round(down_vel * 100)))
+                    set_modbus_slave(REG_USED_SPARK_VEL, int(round(spark_vel * 100)))
+                    tp_log("Sweep speeds: up " + str(up_vel) + " down " + str(down_vel) + " spark-out " + str(spark_vel) + " mm/s")
                     approach_frame_down = add_pose(approach_frame_start, delta_down)
                     approach_frame_y = add_pose(approach_frame_down, delta_y)
                     safe_movel(posx(approach_frame_y), vel=50, acc=50, ref=grind_coord)
@@ -668,16 +761,23 @@ def grind_v2():
                             next_pos = add_pose(depth_pos, rel_dir)
                             scaled_vel = 250 * (1.5 - cut_depth)
                             scaled_acc = 0.7 * scaled_vel
-                            safe_movel(posx(depth_pos), vel=5, acc=10, ref=grind_coord)
+                            if direction == -1:
+                                # at the top: DOWN stroke back to the bottom, stepping the depth on the way
+                                safe_movel(posx(depth_pos), vel=down_vel, acc=2 * down_vel, ref=grind_coord)
+                            else:
+                                # at the bottom: pure depth step into the blade
+                                safe_movel(posx(depth_pos), vel=step_vel, acc=2 * step_vel, ref=grind_coord)
                             wait(0.1)
                             diag_now, diag_sol = get_current_posx(ref=grind_coord)
                             diag_string = "DIAG plunge: dir=" + str(direction) + " cmd_depth=" + str(current_depth) + " actual_depth=" + str(dlat(diag_now, diag_ref)-val_y) + " dX=" + str(dalg(diag_now, diag_ref)) + " dY=" + str(dlat(diag_now, diag_ref))
                             tp_log(diag_string)
                             
                             if (direction == -1):
+                                # next_pos == depth_pos here (already at the bottom): no motion
                                 safe_movel(posx(next_pos), vel=20, acc=20, ref=grind_coord)
                             elif (direction == 1):
-                                safe_movel(posx(next_pos), vel=3, acc=3, ref=grind_coord)
+                                # UP stroke at constant depth
+                                safe_movel(posx(next_pos), vel=up_vel, acc=up_vel, ref=grind_coord)
                             else:
                                 tp_log("Invalid direction " + str(direction))
 
@@ -703,8 +803,9 @@ def grind_v2():
                         # depth and reduce cutting force on the last cut. Tune fin_vel if needed.
                         pre_spark, diag_sol = get_current_posx(ref=grind_coord)
                         final_depth = round(dlat(pre_spark, diag_ref)-val_y, 3)
-                        fin_vel = 10
-                        fin_acc = 10
+                        fin_vel = spark_vel                  # dashboard "spark-out" speed
+                        fin_acc = spark_vel
+                        fin_step_vel = min(PLUNGE_STEP_MAX, spark_vel)
 
                         fin_up   = add_pose(approach_frame_y, ax(0, final_depth - 0.05,  move_range))
                         fin_offset_depth = add_pose(approach_frame_y, ax(0, min(2*current_depth - final_depth, current_depth*1.1), move_range))
@@ -716,7 +817,7 @@ def grind_v2():
                         diag_now, diag_sol = get_current_posx(ref=grind_coord)
                         tp_log("DIAG LIFT UP: cmd_depth=" + str(final_depth - 0.05) + " actual_depth=" + str(dlat(diag_now, diag_ref)-val_y))
 
-                        safe_movel(posx(fin_offset_depth), vel=5, acc=5, ref=grind_coord)
+                        safe_movel(posx(fin_offset_depth), vel=fin_step_vel, acc=fin_step_vel, ref=grind_coord)
                         wait(0.1)
                         diag_now, diag_sol = get_current_posx(ref=grind_coord)
                         tp_log("DIAG SPARK OFFSET DEPTH: cmd_depth=" + str(min(2*current_depth - final_depth, current_depth*1.1)) + " actual_depth=" + str(dlat(diag_now, diag_ref)-val_y))
@@ -786,7 +887,7 @@ def finish_return():
 homing_val    = False
 pick_variant  = 1
 grind_variant = 2
-first_move_timeout = 120      # s to wait after GRINDER_READY for the first move (STATUS = 1)
+first_move_timeout = 60      # s to wait after GRINDER_READY for the first move (STATUS = 1)
 # ===========================================================================
 
 # ============================ REG CLEAR ====================================
@@ -794,6 +895,11 @@ set_modbus_slave(REG_GRIND_READY, 0)
 set_modbus_slave(REG_GRIND, 0)       # a GRIND_START left at 1 blocks the PC's first cut
 set_modbus_slave(REG_SCAN_STATE, 0)
 set_modbus_slave(REG_POS_SEQ, 0)     # 0 = "no position published yet" for the PC
+set_modbus_slave(REG_POS_FORMAT, POS_FORMAT_32)   # tells the PC X/Y are 32-bit
+set_modbus_slave(REG_USED_UP_VEL, 0)     # "no cut yet" for the dashboard's speed readout
+set_modbus_slave(REG_USED_DOWN_VEL, 0)   # (REG 179-181 are the PC's settings: not cleared)
+set_modbus_slave(REG_USED_SPARK_VEL, 0)
+set_modbus_slave(REG_USED_PLUNGE_VEL, 0)
 
 # ===========================================================================
 

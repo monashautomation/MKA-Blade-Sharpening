@@ -52,7 +52,7 @@
     "Type": "Registry",
     "Name": "blade_right",
     "ValueType": "Posx",
-    "Value": "[255,-363.732,339.959,116.881,179.988,-18.131]"
+    "Value": "[180,-363.732,339.959,116.881,179.988,-18.131]"
   },
   "Variable9": {
     "Type": "Registry",
@@ -94,7 +94,7 @@
     "Type": "Registry",
     "Name": "blade_depth",
     "ValueType": "Float",
-    "Value": "35"
+    "Value": "24"
   },
   "Variable16": {
     "Type": "Registry",
