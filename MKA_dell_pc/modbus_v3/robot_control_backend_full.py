@@ -2956,6 +2956,19 @@ scan_settings           = {'enabled': False,   # REG 160: robot scans before gri
                            'step_mm': 0.0,     # 0 = auto (50 % overlap)
                            'length_mm': 0.0,   # 0 = auto (blade length + margin)
                            'pre_mm': 0.0,      # 0 = auto
+                           'depth_mode': 'fixed',  # 'fixed' = REG 131 from the configuration
+                                                   # 'auto'  = deepest valley + min_cut_mm
+                           'min_cut_mm': 0.05,
+                           'max_depth_mm': 0.0,    # auto mode safety limit (0 = no limit)
+                           'valley_offsets': True, # grind off-pitch valleys at their measured position
+                           'cut_mode': 'sweep',    # 'sweep' = up & down stepped cuts, 'direct' = straight plunge
+                           'plunge_vel_mm_s': 0.5, # direct-in feed speed
+                           'plunge_dwell_s': 1.0,  # dwell at full depth
+                           'plunge_z_mm': 0.0,     # height on the wheel (offset from the sweep centre)
+                           'sweep_up_vel_mm_s': 3.0,    # up & down: up stroke at constant depth
+                           'sweep_down_vel_mm_s': 5.0,  # up & down: down stroke (steps the depth)
+                           'spark_vel_mm_s': 10.0,      # up & down: spark-out pass
+                           'offset_min_mm': 0.03,  # ignore smaller shifts
                            'frame_h': 0}       # remembered so auto works with camera off
 last_config_length_mm   = None
 # Robot axis mapping per grinder (REG 171). Use it when a grinder's along-blade
@@ -2971,6 +2984,8 @@ scan_state              = {'phase': 'idle', 'message': 'No scan yet', 'robot_sta
                            'issued': 0, 'last_move': None, 'crosscheck': None,
                            'refine': None, 'coverage': None, 'warnings': []}
 robot_pos               = {'seq': 0, 'x': None, 'y': None, 'z': None, 't': 0.0}
+# What the robot reports it used on its last cut (REG 182-185), mm/s; 0 = no cut yet
+cut_used                = {'up': 0.0, 'down': 0.0, 'spark': 0.0, 'plunge': 0.0, 't': 0.0}
 
 
 
@@ -4718,6 +4733,19 @@ class BladeDataModbusClient:
 
     Axis mapping (per grinder, see axis_map.json / dashboard):
       171  REG_AXIS_MAP       PC→Robot  bit0 swap X/Y, bit1 invert along-blade, bit2 invert lateral
+      172  REG_POS_X_HI       Robot→PC  high word of X ×100 (X is 32-bit: low word in 168)
+      173  REG_POS_Y_HI       Robot→PC  high word of Y ×100 (low word in 169)
+      174  REG_POS_FORMAT     Robot→PC  2 = 32-bit X/Y (16-bit only reaches ±327.67 mm)
+    Cutting motion (read by the robot before every cut):
+      175  REG_CUT_MODE       PC→Robot  0 = up & down sweep (stepped), 1 = direct in (plunge)
+      176  REG_PLUNGE_VEL     PC→Robot  ×100 mm/s  direct-in feed speed
+      177  REG_PLUNGE_DWELL   PC→Robot  ×10 s      dwell at full depth
+      178  REG_PLUNGE_Z       PC→Robot  ×100 mm    height on the wheel (signed, ±5 mm)
+      179  REG_SWEEP_UP_VEL   PC→Robot  ×100 mm/s  up & down: up stroke (+Z, constant depth), 0 = 3.0
+      180  REG_SWEEP_DOWN_VEL PC→Robot  ×100 mm/s  up & down: down stroke (-Z, steps depth), 0 = 5.0
+      181  REG_SPARK_VEL      PC→Robot  ×100 mm/s  up & down: finishing spark-out pass, 0 = 10.0
+      182-185 REG_USED_*      Robot→PC  ×100 mm/s  speeds the LAST cut used: up, down, spark-out,
+                                                   direct-in feed (0 = no cut yet)
       The PC always computes ALONG-blade and LATERAL moves. write_detection()
       encodes them into REG 134/135 with this map, read_scan_block() decodes
       REG 168/169 back, and the robot uses the same map for its own moves.
@@ -4752,6 +4780,22 @@ class BladeDataModbusClient:
     REG_POS_Y           = 169
     REG_POS_Z           = 170
     REG_AXIS_MAP        = 171
+    REG_POS_X_HI        = 172   # Robot->PC high word of X x100 (32-bit position)
+    REG_POS_Y_HI        = 173   # Robot->PC high word of Y x100
+    REG_POS_FORMAT      = 174   # Robot->PC 2 = X/Y are 32-bit
+    POS_FORMAT_32       = 2
+    POS16_LIMIT_MM      = 327.0 # what a 16-bit x100 register can hold (minus margin)
+    REG_CUT_MODE        = 175   # PC->Robot 0 = up & down sweep, 1 = direct in (plunge)
+    REG_PLUNGE_VEL      = 176   # x100 mm/s feed speed of the direct-in plunge
+    REG_PLUNGE_DWELL    = 177   # x10 s dwell at full depth
+    REG_PLUNGE_Z        = 178   # x100 mm signed height on the wheel (offset from sweep centre)
+    REG_SWEEP_UP_VEL    = 179   # x100 mm/s up & down sweep: up stroke   (robot reads it every cut)
+    REG_SWEEP_DOWN_VEL  = 180   # x100 mm/s up & down sweep: down stroke
+    REG_SPARK_VEL       = 181   # x100 mm/s up & down sweep: spark-out pass
+    REG_USED_UP_VEL     = 182   # Robot->PC x100 mm/s speeds the last cut actually used
+    REG_USED_DOWN_VEL   = 183
+    REG_USED_SPARK_VEL  = 184
+    REG_USED_PLUNGE_VEL = 185
 
     SCAN_STATE_IDLE = 0; SCAN_STATE_SCANNING = 1; SCAN_STATE_DONE = 2; SCAN_STATE_GRINDING = 3
     SCAN_RESULT_PENDING = 0; SCAN_RESULT_OK = 1; SCAN_RESULT_FAIL = 2
@@ -4764,6 +4808,7 @@ class BladeDataModbusClient:
         # it is used from Flask request threads plus the inspection and scan watchers.
         self.client=_LockedModbus(ModbusTcpClient(host, port=port)); self.connected=False
         self.axis_code_fn = None   # set by the backend: () -> REG 171 code of the current grinder
+        self.pos_format_32 = None  # learned from REG 174 on every read_scan_block()
 
     def _s16(self, v): return v if v < 32768 else v - 65536
 
@@ -4807,6 +4852,14 @@ class BladeDataModbusClient:
             print(f"✓ Detection written: along={float(x_mm):.2f}mm lateral={float(y_mm):.2f}mm "
                   f"depth={depth_mm:.2f}mm status={status}{mapped}")
         return result
+
+    def write_target_depth(self, depth_mm):
+        """REG 131 — the depth the robot cuts to (grind_v2 reads it before every cut)."""
+        if not self.connected: return None
+        r = self.client.write_register(address=self.REG_DEPTH, value=self._u16(float(depth_mm) * 100))
+        if not r.isError():
+            print(f"✓ Auto target depth → REG 131: {depth_mm:.2f}mm")
+        return r
 
     def write_post_cut_depth(self, depth_mm):
         if not self.connected: return None
@@ -4915,6 +4968,20 @@ class BladeDataModbusClient:
                   f"step={step_mm:.2f}mm length={length_mm:.1f}mm pre={pre_mm:.2f}mm")
         return r
 
+    def write_cut_settings(self, mode, vel_mm_s, dwell_s, z_mm,
+                           up_mm_s=3.0, down_mm_s=5.0, spark_mm_s=10.0):
+        """REG 175-181 in one write — the robot reads them at the start of every cut."""
+        if not self.connected: return None
+        values = [1 if mode == 'direct' else 0, self._u16(vel_mm_s * 100),
+                  self._u16(dwell_s * 10), self._u16(z_mm * 100),
+                  self._u16(up_mm_s * 100), self._u16(down_mm_s * 100), self._u16(spark_mm_s * 100)]
+        r = self.client.write_registers(address=self.REG_CUT_MODE, values=values)
+        if not r.isError():
+            print(f"✓ Cutting motion → REG 175-181: {mode} "
+                  + (f"feed={vel_mm_s:.2f}mm/s dwell={dwell_s:.1f}s height={z_mm:+.2f}mm" if mode == 'direct'
+                     else f"up={up_mm_s:.2f} down={down_mm_s:.2f} spark-out={spark_mm_s:.2f} mm/s"))
+        return r
+
     def write_scan_ack(self, seq):
         if not self.connected: return None
         return self.client.write_register(address=self.REG_SCAN_ACK, value=int(seq) & 0xFFFF)
@@ -4926,13 +4993,25 @@ class BladeDataModbusClient:
             print(f"✓ SCAN_RESULT={code}")
         return r
 
+    @staticmethod
+    def _s32(lo, hi):
+        v = ((int(hi) & 0xFFFF) << 16) | (int(lo) & 0xFFFF)
+        return v - (1 << 32) if v >= (1 << 31) else v
+
     def read_scan_block(self):
-        """REG 160-170 in one read."""
+        """REG 160-174 in one read. X/Y are 32-bit (low 168/169, high 172/173) when
+        the robot program sets REG 174 = 2; older programs send 16-bit X/Y, which
+        only reach +/-327.67 mm (longer blades wrapped round)."""
         if not self.connected: return None
-        r = self.client.read_holding_registers(address=self.REG_SCAN_ENABLE, count=11)
+        r = self.client.read_holding_registers(address=self.REG_SCAN_ENABLE, count=26)  # 160-185
         if r.isError(): return None
         g = r.registers
-        rx, ry = self._s16(g[8]) / 100.0, self._s16(g[9]) / 100.0
+        fmt32 = (g[14] == self.POS_FORMAT_32)
+        self.pos_format_32 = fmt32
+        if fmt32:
+            rx, ry = self._s32(g[8], g[12]) / 100.0, self._s32(g[9], g[13]) / 100.0
+        else:
+            rx, ry = self._s16(g[8]) / 100.0, self._s16(g[9]) / 100.0
         along, lateral = self.decode_axes(rx, ry)
         return {
             'enable':      g[0],
@@ -4948,6 +5027,12 @@ class BladeDataModbusClient:
             'pos_z':       self._s16(g[10]) / 100.0,
             'raw_x':       rx,          # robot grind_coord X as published
             'raw_y':       ry,
+            'pos_32bit':   fmt32,
+            # speeds the robot used on its last cut (REG 182-185, x100 mm/s; 0 = none yet)
+            'used_up':     g[22] / 100.0 if len(g) > 25 else 0.0,
+            'used_down':   g[23] / 100.0 if len(g) > 25 else 0.0,
+            'used_spark':  g[24] / 100.0 if len(g) > 25 else 0.0,
+            'used_plunge': g[25] / 100.0 if len(g) > 25 else 0.0,
         }
 
     def read_register(self, address):
@@ -5758,7 +5843,7 @@ def measure_post_cut():
             return jsonify({'success': False,
                             'message': 'Could not measure post-cut valley'}), 404
 
-        commanded = last_commanded_depth_mm
+        commanded = _expected_depth()
         pre_cut   = last_grind_depth_mm
         measured  = meas['depth_mm']
         # Expected FINAL valley depth = commanded depth (REG 131), measured from the
@@ -6146,6 +6231,13 @@ def _effective_scan_settings():
     if geom and step > geom['strip_mm']:
         notes.append(f"step {step} mm is longer than the usable strip "
                      f"{geom['strip_mm']} mm — parts of the blade will not be seen")
+    if modbus_client and modbus_client.connected and modbus_client.pos_format_32 is False:
+        notes.append('robot program is the old version (16-bit positions, max ±327 mm): '
+                     + ('THIS SCAN WILL BE REFUSED — ' if length > _SC.POS16_LIMIT_MM else '')
+                     + 'load the updated modbus.drl for blades over ~320 mm')
+    if scan_settings.get('depth_mode') == 'auto' and not float(scan_settings.get('max_depth_mm') or 0):
+        notes.append('auto depth has no max-depth limit — set one so a damaged blade cannot be '
+                     'ground too deep')
     if not (pitch_mm > 0):
         notes.append('tooth pitch is not set on the dashboard — the scan will detect it '
                      '(set it to catch a wrong blade / wrong px per mm)')
@@ -6160,7 +6252,20 @@ def _effective_scan_settings():
             'pre_auto': not scan_settings.get('pre_mm'),
             'geometry': geom, 'notes': notes, 'grinder_id': current_grinder_id,
             'calibration': _asdict(calib),
-            'axis_map': dict(_axis_map(), code=_axis_code(), text=_axis_describe())}
+            'axis_map': dict(_axis_map(), code=_axis_code(), text=_axis_describe()),
+            'depth_mode': scan_settings.get('depth_mode', 'fixed'),
+            'min_cut_mm': float(scan_settings.get('min_cut_mm', 0.05)),
+            'max_depth_mm': float(scan_settings.get('max_depth_mm') or 0),
+            'valley_offsets': bool(scan_settings.get('valley_offsets', True)),
+            'offset_min_mm': float(scan_settings.get('offset_min_mm', 0.03)),
+            'cut_mode': scan_settings.get('cut_mode', 'sweep'),
+            'plunge_vel_mm_s': float(scan_settings.get('plunge_vel_mm_s', 0.5)),
+            'plunge_dwell_s': float(scan_settings.get('plunge_dwell_s', 1.0)),
+            'plunge_z_mm': float(scan_settings.get('plunge_z_mm', 0.0)),
+            'sweep_up_vel_mm_s': float(scan_settings.get('sweep_up_vel_mm_s', 3.0)),
+            'sweep_down_vel_mm_s': float(scan_settings.get('sweep_down_vel_mm_s', 5.0)),
+            'spark_vel_mm_s': float(scan_settings.get('spark_vel_mm_s', 10.0)),
+            'cut_used': dict(cut_used)}
 
 
 def _load_axis_maps():
@@ -6208,14 +6313,49 @@ def _axis_describe(gid=None):
             else f"REG134 = {a}, REG135 = {l}")
 
 
+def _push_cut_settings():
+    if modbus_client and modbus_client.connected:
+        modbus_client.write_cut_settings(scan_settings.get('cut_mode', 'sweep'),
+                                         float(scan_settings.get('plunge_vel_mm_s', 0.5)),
+                                         float(scan_settings.get('plunge_dwell_s', 1.0)),
+                                         float(scan_settings.get('plunge_z_mm', 0.0)),
+                                         float(scan_settings.get('sweep_up_vel_mm_s', 3.0)),
+                                         float(scan_settings.get('sweep_down_vel_mm_s', 5.0)),
+                                         float(scan_settings.get('spark_vel_mm_s', 10.0)))
+
+
 def _push_scan_settings():
     eff = _effective_scan_settings()
     if modbus_client and modbus_client.connected:
         modbus_client.axis_code_fn = _axis_code
         modbus_client.write_axis_map(_axis_code())
+        _push_cut_settings()
         modbus_client.write_scan_settings(eff['enabled'], eff['step_mm'],
                                           eff['length_mm'], eff['pre_mm'])
     return eff
+
+
+def _plan_blade(U, V, frames=None):
+    """fit + depth target + spacing correction with the current settings."""
+    target = last_commanded_depth_mm
+    if target is None and modbus_client and modbus_client.connected:
+        v = modbus_client.read_register(_SC.REG_DEPTH)
+        target = modbus_client._s16(v) / 100.0 if v is not None else None
+    return blade_scan.plan_blade(
+        U, V, _configured_pitch(), target,
+        depth_mode=scan_settings.get('depth_mode', 'fixed'),
+        min_cut_mm=float(scan_settings.get('min_cut_mm', 0.05)),
+        max_depth_mm=float(scan_settings.get('max_depth_mm') or 0) or None,
+        frames=frames, valley_offsets=bool(scan_settings.get('valley_offsets', True)),
+        offset_min_mm=float(scan_settings.get('offset_min_mm', 0.03)))
+
+
+def _expected_depth():
+    """Depth a finished valley should have: the plan's target (auto mode) or REG 131."""
+    p = scan_plan
+    if p and p.get('ok') and p.get('depth_mode') == 'auto' and p.get('target_depth_mm') is not None:
+        return float(p['target_depth_mm'])
+    return last_commanded_depth_mm
 
 
 def _plan_active(fresh=False):
@@ -6259,6 +6399,13 @@ def _scan_begin():
     tip = get_current_grinder_tip()
     if tip is None:
         return _scan_fail(f'Grinder {current_grinder_id} tip not set — use SET GRINDER first')
+    if modbus_client and modbus_client.pos_format_32 is False:
+        blk0 = modbus_client.read_scan_block()
+        far = (blk0['length_mm'] if blk0 else 0.0)
+        if far > _SC.POS16_LIMIT_MM:
+            return _scan_fail(f'robot program sends 16-bit positions (REG 174 ≠ 2), which only reach '
+                              f'±327 mm, but this scan travels {far:.0f} mm — load the updated '
+                              f'modbus.drl on the robot')
     if not camera_active:
         ok, msg = _start_camera_internal(current_grinder_id)
         if not ok:
@@ -6390,11 +6537,14 @@ def _scan_finalize():
             return _scan_fail('no blade edge found in any scan frame')
         U, V = prof['U'], prof['V']
         coverage = float(np.isfinite(V).mean())
-        target = last_commanded_depth_mm
-        if target is None and modbus_client and modbus_client.connected:
-            v = modbus_client.read_register(_SC.REG_DEPTH)
-            target = modbus_client._s16(v) / 100.0 if v is not None else None
-        plan = blade_scan.fit_plan(U, V, _configured_pitch(), target)
+        plan = _plan_blade(U, V, frames=sess.frame_edges())
+        if plan.get('ok') and plan.get('depth_mode') == 'auto':
+            # The robot cuts to REG 131: give it this blade's auto target BEFORE
+            # SCAN_RESULT=1. Grinding must not start on a stale depth.
+            r = modbus_client.write_target_depth(plan['target_depth_mm']) \
+                if (modbus_client and modbus_client.connected) else None
+            if r is None or r.isError():
+                plan = {'ok': False, 'message': 'could not write the auto target depth to REG 131'}
         refine = sess.refine_stats()
         warnings = list(plan.get('warnings', []))
         if coverage < 0.95:
@@ -6478,25 +6628,49 @@ def _drive_plan(mc, blk):
     """
     global _drive_last_seq, last_grind_depth_mm
     seq = blk['pos_seq']
-    if not seq or seq == _drive_last_seq:
-        return
+    if not seq:
+        return _drive_wait('robot has not published its position (REG 167 = 0)')
+    if seq == _drive_last_seq:
+        return _drive_wait(None)                   # normal: robot is cutting / moving
     regs = mc.read_all_status()
-    if not regs or regs.get('grinder_ready') != 1 or regs.get('grind_start') == 1:
-        return
+    if not regs:
+        return _drive_wait('cannot read REG 134-143')
+    if regs.get('grinder_ready') != 1:
+        return _drive_wait('waiting for GRINDER_READY (REG 138) = 1')
+    if regs.get('grind_start') == 1:
+        return _drive_wait('GRIND_START (REG 139) is 1 but the robot has published a new '
+                           'position — waiting for it to drop to 0')
     _drive_last_seq = seq
     r = _plan_issue(blk)
     if r['kind'] == 'move':
         last_grind_depth_mm = r['result']['depth_x_mm']
         mc.send_grind_start()
+        _drive_wait(None)
     elif r['kind'] == 'wait':
         _drive_last_seq = None                     # try again on the next poll
+        _drive_wait(r['message'])
     elif r['kind'] == 'error':
-        # Unsafe or impossible move: stop this blade (STATUS=0 -> robot returns it).
+        # Unsafe or impossible move: stop this blade. STATUS=0 ends grind_v2 and
+        # SCAN_RESULT=2 releases the robot from its "wait for the first move" loop.
         mc.write_detection(x_mm=0, y_mm=0, status=0, depth_mm=0.0)
+        mc.write_scan_result(_SC.SCAN_RESULT_FAIL)
         with scan_lock:
-            scan_state.update({'phase': 'stopped',
-                               'message': f"{r['message']} — grinding stopped, STATUS=0 sent"})
-        print(f"✗ {r['message']} — grinding stopped (STATUS=0)")
+            scan_state.update({'phase': 'stopped', 'driver_wait': None,
+                               'message': f"{r['message']} — grinding stopped, blade returned"})
+        print(f"✗ {r['message']} — grinding stopped (STATUS=0, SCAN_RESULT=2)")
+
+
+_drive_wait_last = {'reason': None, 't': 0.0}
+
+
+def _drive_wait(reason):
+    """Record (and print, at most every 5 s) why the PC is not sending a cut."""
+    scan_state['driver_wait'] = reason
+    if reason and (reason != _drive_wait_last['reason'] or time.time() - _drive_wait_last['t'] > 5):
+        print(f"⏳ Plan driver: {reason}")
+        _drive_wait_last.update({'reason': reason, 't': time.time()})
+    if not reason:
+        _drive_wait_last['reason'] = None
 
 
 def _start_scan_watcher():
@@ -6507,6 +6681,7 @@ def _start_scan_watcher():
 
 def _scan_watcher(gen):
     """Polls REG 160-170 every ~40 ms and drives the scan handshake."""
+    global _drive_last_seq
     prev_state, last_acked = None, None
     while client_connected and gen == _scan_watcher_gen:
         try:
@@ -6519,6 +6694,10 @@ def _scan_watcher(gen):
             st, seq = blk['scan_state'], blk['pos_seq']
             robot_pos.update({'seq': seq, 'x': blk['pos_x'], 'y': blk['pos_y'],
                               'z': blk['pos_z'], 't': time.time()})
+            _u = (blk['used_up'], blk['used_down'], blk['used_spark'], blk['used_plunge'])
+            if _u != (cut_used['up'], cut_used['down'], cut_used['spark'], cut_used['plunge']):
+                cut_used.update({'up': _u[0], 'down': _u[1], 'spark': _u[2], 'plunge': _u[3],
+                                 't': time.time()})
             scan_state['robot_state'] = st
 
             if st == _SC.SCAN_STATE_SCANNING and prev_state != _SC.SCAN_STATE_SCANNING:
@@ -6536,12 +6715,26 @@ def _scan_watcher(gen):
                 else:
                     _scan_fail(scan_state.get('message') or 'scan was not recorded')
             if st == _SC.SCAN_STATE_GRINDING and prev_state != _SC.SCAN_STATE_GRINDING:
+                _drive_last_seq = None
+                # Nothing has been cut yet on this blade, so a GRIND_START=1 now is
+                # left over (earlier run / manual button). Left in place it blocks
+                # the first cut forever: the PC waits for it to drop, the robot
+                # waits for STATUS=1.
+                regs0 = mc.read_all_status()
+                if regs0 and regs0.get('grind_start') == 1:
+                    mc.client.write_register(address=_SC.REG_GRIND_START, value=0)
+                    print("⚠ GRIND_START (REG 139) was still 1 from before this blade — cleared to 0")
                 with scan_lock:
-                    scan_state.update({'phase': 'grinding',
+                    scan_state.update({'phase': 'grinding', 'driver_wait': None,
                                        'message': 'Grinding from the whole-blade plan'})
-            if st == _SC.SCAN_STATE_GRINDING and scan_plan and scan_plan.get('ok') \
-                    and scan_state.get('phase') == 'grinding':
-                _drive_plan(mc, blk)
+            if st == _SC.SCAN_STATE_GRINDING:
+                ph = scan_state.get('phase')
+                if not (scan_plan and scan_plan.get('ok')):
+                    _drive_wait('robot is in plan mode (REG 166 = 3) but the PC has no valid plan')
+                elif ph in ('grinding', 'ready'):
+                    _drive_plan(mc, blk)
+                elif ph not in ('complete', 'stopped'):
+                    _drive_wait(f"plan phase is '{ph}' — not driving cuts")
             if st == _SC.SCAN_STATE_IDLE and prev_state in (_SC.SCAN_STATE_SCANNING,
                                                            _SC.SCAN_STATE_GRINDING):
                 with scan_lock:
@@ -6577,6 +6770,9 @@ def _plan_issue(blk=None):
         if not blk or not blk['pos_seq']:
             return {'kind': 'wait', 'message': 'Plan: robot has not published its position (REG 167=0)'}
         pos = (blk['pos_x'], blk['pos_y'])
+        if not blk.get('pos_32bit') and abs(blk['raw_x']) > _SC.POS16_LIMIT_MM - 15:
+            return {'kind': 'error', 'message': 'Plan: robot position is near the ±327 mm limit of the '
+                                                 'old 16-bit format — load the updated modbus.drl'}
         tip = get_current_grinder_tip()
         if tip is None:
             return {'kind': 'error', 'message': 'Plan: grinder tip not set'}
@@ -6616,6 +6812,7 @@ def _plan_issue(blk=None):
             'plan_remaining': mv['remaining'],
             'removal_mm': None if mv['removal_mm'] is None else round(mv['removal_mm'], 3),
             'flags': vl.get('flags', []),
+            'offset_mm': vl.get('offset_mm', 0.0),
             'robot_pos': {'x': blk['pos_x'], 'y': blk['pos_y'], 'seq': blk['pos_seq']},
         }
         r = mc.write_detection(x_mm=x_mm, y_mm=y_mm, status=1, depth_mm=depth)
@@ -6648,8 +6845,10 @@ def _plan_issue(blk=None):
                                        'total': mv['total'], 't': time.strftime('%H:%M:%S')}
             scan_state['message'] = (f"Plan valley {vl.get('between')} "
                                      f"({mv['done_count'] + 1}/{mv['total']})")
+        _off = vl.get('offset_mm') or 0.0
         print(f"📐 Plan move: valley {vl.get('between')} X={x_mm:.2f} Y={y_mm:.2f} "
-              f"depth={depth:.2f} (robot at X={pos[0]:.2f} Y={pos[1]:.2f})")
+              f"depth={depth:.2f} (robot at X={pos[0]:.2f} Y={pos[1]:.2f})"
+              + (f" | spacing offset {_off:+.3f} mm" if _off else ""))
         return {'kind': 'move', 'result': result, 'message': f"Plan valley {vl.get('between')} sent"}
     except Exception as e:
         import traceback; traceback.print_exc()
@@ -6675,7 +6874,7 @@ def _plan_summary():
         return None
     keys = ('ok', 'message', 'pitch_mm', 'pitch_nominal_mm', 'pitch_quality', 'stats',
             'warnings', 'target_depth_mm', 'coverage', 'frames', 'refine', 'grinder_id',
-            'created', 'calib')
+            'created', 'calib', 'depth_mode', 'auto_target')
     return {k: p.get(k) for k in keys}
 
 
@@ -6783,6 +6982,27 @@ def scan_settings_route():
                     scan_settings[k] = v
             if scan_settings['step_mm'] and not (0.5 <= scan_settings['step_mm'] <= 20):
                 raise ValueError('step must be 0.5-20 mm (0 = auto)')
+            if 'depth_mode' in data:
+                if data['depth_mode'] not in ('fixed', 'auto'):
+                    raise ValueError("depth_mode must be 'fixed' or 'auto'")
+                scan_settings['depth_mode'] = data['depth_mode']
+            if 'min_cut_mm' in data:
+                v = float(data['min_cut_mm'])
+                if not (0.0 <= v <= 1.0):
+                    raise ValueError('min cut must be 0-1 mm')
+                scan_settings['min_cut_mm'] = v
+            if 'valley_offsets' in data:
+                scan_settings['valley_offsets'] = bool(data['valley_offsets'])
+            if 'offset_min_mm' in data:
+                v = float(data['offset_min_mm'])
+                if not (0.005 <= v <= 0.5):
+                    raise ValueError('min spacing offset must be 0.005-0.5 mm')
+                scan_settings['offset_min_mm'] = v
+            if 'max_depth_mm' in data:
+                v = float(data['max_depth_mm'] or 0)
+                if v < 0:
+                    raise ValueError('max depth must be >= 0 (0 = no limit)')
+                scan_settings['max_depth_mm'] = v
         except (TypeError, ValueError) as e:
             return jsonify({'success': False, 'message': str(e)}), 400
         _save_scan_settings()
@@ -6795,6 +7015,67 @@ def scan_settings_route():
                         'message': ('Scan settings written to REG 160-163' if written
                                     else 'Scan settings saved (robot not connected)')})
     return jsonify({'success': True, 'settings': _effective_scan_settings()})
+
+
+CUT_KEYS = ('cut_mode', 'plunge_vel_mm_s', 'plunge_dwell_s', 'plunge_z_mm',
+            'sweep_up_vel_mm_s', 'sweep_down_vel_mm_s', 'spark_vel_mm_s')
+CUT_DEFAULTS = {'cut_mode': 'sweep', 'plunge_vel_mm_s': 0.5, 'plunge_dwell_s': 1.0,
+                'plunge_z_mm': 0.0, 'sweep_up_vel_mm_s': 3.0, 'sweep_down_vel_mm_s': 5.0,
+                'spark_vel_mm_s': 10.0}
+SWEEP_VEL_RANGE = (0.2, 50.0)     # the robot clamps to the same range
+
+
+def _cut_desc(c):
+    if c['cut_mode'] == 'direct':
+        return (f"Direct in — feed {c['plunge_vel_mm_s']:.2f} mm/s, dwell {c['plunge_dwell_s']:.1f} s, "
+                f"height {c['plunge_z_mm']:+.2f} mm")
+    return (f"Up & down — up {c['sweep_up_vel_mm_s']:.2f}, down {c['sweep_down_vel_mm_s']:.2f}, "
+            f"spark-out {c['spark_vel_mm_s']:.2f} mm/s")
+
+
+@app.route('/api/cut/settings', methods=['GET', 'POST'])
+def cut_settings_route():
+    """Cutting motion. Written to REG 175-181 at once; the robot reads them at the
+    start of every cut, so a change (even mid-blade) applies from the next valley.
+    POST may carry only the keys that changed (the dashboard's live speed sliders
+    send one value at a time); the rest keep their current setting."""
+    cur = {k: scan_settings.get(k, CUT_DEFAULTS[k]) for k in CUT_KEYS}
+    if request.method == 'POST':
+        data = request.json or {}
+        new = dict(cur)
+        try:
+            for k in CUT_KEYS:
+                if k in data and data[k] is not None:
+                    new[k] = data[k] if k == 'cut_mode' else float(data[k])
+            if new['cut_mode'] not in ('sweep', 'direct'):
+                raise ValueError("cut_mode must be 'sweep' or 'direct'")
+            if not (0.05 <= new['plunge_vel_mm_s'] <= 10.0):
+                raise ValueError('feed speed must be 0.05-10 mm/s')
+            if not (0.0 <= new['plunge_dwell_s'] <= 10.0):
+                raise ValueError('dwell must be 0-10 s')
+            if not (-5.0 <= new['plunge_z_mm'] <= 5.0):
+                raise ValueError('height on the wheel must be -5 to +5 mm')
+            lo, hi = SWEEP_VEL_RANGE
+            for k, name in (('sweep_up_vel_mm_s', 'up stroke'), ('sweep_down_vel_mm_s', 'down stroke'),
+                            ('spark_vel_mm_s', 'spark-out')):
+                if not (lo <= new[k] <= hi):
+                    raise ValueError(f'{name} speed must be {lo:g}-{hi:g} mm/s')
+        except (TypeError, ValueError) as e:
+            return jsonify({'success': False, 'message': str(e)}), 400
+        changed = [k for k in CUT_KEYS if new[k] != cur[k]]
+        scan_settings.update(new)
+        _save_scan_settings()
+        try:
+            _push_cut_settings()
+        except Exception as e:
+            return jsonify({'success': False, 'message': f'saved, but robot write failed: {e}'}), 500
+        written = bool(modbus_client and modbus_client.connected)
+        desc = _cut_desc(new)
+        return jsonify({'success': True, **new, 'changed': changed, 'written': written,
+                        'cut_used': dict(cut_used),
+                        'message': (f'{desc} — written to REG 175-181, applies from the next cut'
+                                    if written else f'{desc} — saved (robot not connected)')})
+    return jsonify({'success': True, **cur, 'cut_used': dict(cut_used)})
 
 
 @app.route('/api/scan/calibration', methods=['GET', 'POST'])
@@ -6855,10 +7136,10 @@ def scan_clear_route():
     with scan_lock:
         scan_plan = None
         scan_profile_plot = None
-        scan_state.update({'phase': 'idle', 'message': 'Plan cleared — live detection',
+        scan_state.update({'phase': 'idle', 'message': 'Plan cleared — scan the blade again to grind it',
                            'issued': 0, 'last_move': None, 'crosscheck': None,
                            'warnings': []})
-    return jsonify({'success': True, 'message': 'Plan cleared — grinding uses live detection'})
+    return jsonify({'success': True, 'message': 'Plan cleared — scan the blade again to grind it'})
 
 
 @app.route('/api/scan/refit', methods=['POST'])
@@ -6875,8 +7156,7 @@ def scan_refit_route():
         old_gid = scan_plan.get('grinder_id') if scan_plan else current_grinder_id
         sess = blade_scan.ScanSession.load(path, calib=calib_store.get(old_gid))
         prof = sess.merged_profile()
-        plan = blade_scan.fit_plan(prof['U'], prof['V'], _configured_pitch(),
-                                   last_commanded_depth_mm)
+        plan = _plan_blade(prof['U'], prof['V'], frames=sess.frame_edges())
         plan.update({'grinder_id': sess.grinder_id, 'calib': _asdict(sess.calib),
                      'grinder_px': list(sess.grinder_px), 'created': time.time(),
                      'frames': len(sess.frames), 'refine': sess.refine_stats(),
@@ -6909,6 +7189,9 @@ if __name__=='__main__':
     print("   REG 160-165: SCAN enable/step/length/pre/ACK/RESULT (PC→Robot)")
     print("   REG 166-170: SCAN_STATE / POS_SEQ / POS_X / POS_Y / POS_Z (Robot→PC)")
     print("   REG 171:     AXIS_MAP (PC→Robot, bit0 swap X/Y, bit1 -along, bit2 -lateral)")
+    print("   REG 172-174: POS_X_HI / POS_Y_HI / POS_FORMAT (Robot→PC, 32-bit X/Y when 174 = 2)")
+    print("   REG 175-181: CUT_MODE / PLUNGE_VEL / DWELL / Z / SWEEP UP / DOWN / SPARK (PC→Robot, read every cut)")
+    print("   REG 182-185: speeds the last cut used: UP / DOWN / SPARK / FEED (Robot→PC)")
     print(f"   Scan: {'ENABLED' if scan_settings.get('enabled') else 'disabled'} | "
           f"calibration file: camera_calibration.json "
           f"({len(calib_store.as_dict())} grinder(s) set)")

@@ -1336,6 +1336,55 @@
         .modal-body{padding:18px 22px;overflow-y:auto}
         .modal-footer{display:flex;gap:10px;justify-content:flex-end;padding:16px 22px;border-top:1px solid var(--border)}
         .modal-footer .btn{flex:0 0 auto;min-width:110px}
+        /* Fixed E-STOP, above every pop-up. The page is exactly one screen tall (each column
+           scrolls inside itself), so it sits in the empty top-right corner of the header and
+           covers nothing; CLEAR appears to its left. */
+        .estop-dock{position:fixed;top:24px;right:24px;z-index:10000;display:flex;flex-direction:row-reverse;
+            align-items:stretch;gap:8px;filter:drop-shadow(0 10px 24px rgba(0,0,0,.55))}
+        .estop-dock #estopBtn{width:240px}
+        .estop-dock #clearEstopBtn{white-space:nowrap;padding:10px 16px}
+        .modal-overlay{padding-top:100px}                              /* pop-ups open below it */
+        .modal-overlay .modal{max-height:calc(100vh - 124px)}
+        @media(max-width:1100px){                                       /* stacked layout: bottom-right */
+            .estop-dock{top:auto;bottom:20px;right:20px;width:240px;flex-direction:column}
+            .estop-dock #clearEstopBtn{width:100%}
+            .modal-overlay{padding-top:20px} .modal-overlay .modal{max-height:88vh}
+        }
+        /* Camera full screen has no header: bottom-right, over the (tall) log, whose
+           newest line gets room to scroll clear of the button */
+        #rightCol.cam-fs .estop-dock{top:auto;bottom:20px;right:20px;width:240px;flex-direction:column}
+        #rightCol.cam-fs .estop-dock #clearEstopBtn{width:100%}
+        #rightCol.cam-fs .log-panel .log{padding-bottom:110px}
+        /* Floating live-values window (no backdrop: the page stays usable) */
+        .float-win{position:fixed;top:96px;right:24px;width:480px;max-width:calc(100vw - 32px);max-height:calc(100vh - 200px);
+            z-index:900;background:var(--card);border:1px solid var(--border);border-radius:var(--radius);
+            box-shadow:0 20px 60px rgba(0,0,0,.6);flex-direction:column}
+        .float-win-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;
+            border-bottom:1px solid var(--border);cursor:move;user-select:none;touch-action:none}
+        .float-win-head .modal-title{font-size:14px}
+        .float-win-body{padding:14px 16px;overflow-y:auto}
+        .float-win-body .loop-steps{margin-bottom:0}
+        .live-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:hsl(142 74% 50%);
+            box-shadow:0 0 6px hsl(142 74% 50%);margin:0 4px 1px 8px;vertical-align:middle}
+        #loopWinBtn.on{background:hsl(217 91% 60%/.25);border-color:hsl(217 91% 60%)}
+        /* Register map pop-up */
+        .modal.rm{max-width:860px}
+        .rm-tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+        .rm-tools input{flex:1;min-width:180px}
+        .rm-key{display:flex;gap:8px;font-size:10px;color:var(--muted-foreground);align-items:center}
+        .rm-dir{display:inline-block;font-size:9.5px;font-weight:700;letter-spacing:.04em;padding:2px 7px;border-radius:999px;white-space:nowrap}
+        .rm-dir.pc{background:hsl(217 91% 60%/.14);color:hsl(217 91% 72%);border:1px solid hsl(217 91% 60%/.35)}
+        .rm-dir.rb{background:hsl(142 74% 45%/.12);color:hsl(142 74% 60%);border:1px solid hsl(142 74% 45%/.35)}
+        .rm-table{width:100%;border-collapse:collapse;font-size:11.5px}
+        .rm-table td{padding:6px 8px;border-bottom:1px solid var(--border);vertical-align:top}
+        .rm-table tr.rm-sec td{padding:14px 8px 6px;border-bottom:1px solid var(--border);font-size:10px;font-weight:700;
+            text-transform:uppercase;letter-spacing:.08em}
+        .rm-reg{font-family:'JetBrains Mono',monospace;font-weight:700;white-space:nowrap;width:64px}
+        .rm-name{font-family:'JetBrains Mono',monospace;color:var(--foreground);white-space:nowrap}
+        .rm-unit{font-family:'JetBrains Mono',monospace;color:var(--muted-foreground);white-space:nowrap}
+        .rm-desc{color:var(--muted-foreground);line-height:1.45}
+        .rm-table tr.rm-hit td{background:hsl(217 91% 60%/.06)}
+        .rm-empty{color:var(--muted-foreground);font-size:12px;padding:16px 4px}
         .cs-section{padding:12px 0;border-bottom:1px solid var(--border)}
         .cs-section-title{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:hsl(217 91% 70%);margin-bottom:10px}
         .cs-val{font-family:'JetBrains Mono',monospace;font-size:11px;color:hsl(142,74%,56%);font-weight:600}
@@ -1344,7 +1393,7 @@
         /* Viewer mode: dim locked control buttons, keep E-STOP + fullscreen + control buttons live */
         body.viewer .btn:disabled{opacity:.4;cursor:not-allowed}
         body.viewer #estopBtn,body.viewer #cameraFsBtn,body.viewer #takeControlBtn,
-        body.viewer #releaseControlBtn,body.viewer #nameBtn,body.viewer #pinBtn{opacity:1 !important;cursor:pointer !important}
+        body.viewer #releaseControlBtn,body.viewer #nameBtn,body.viewer #pinBtn,body.viewer #regMapBtn,body.viewer #loopWinBtn{opacity:1 !important;cursor:pointer !important}
         .status-item{flex:1;min-width:120px;background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:14px 18px;transition:border-color .2s,box-shadow .2s,transform .2s;box-shadow:0 1px 0 0 hsl(0 0% 20%) inset,0 4px 6px -1px hsl(0 0% 0%/.4)}
         .status-item:hover{border-color:var(--ring);transform:translateY(-1px)}
         .status-label{font-size:10px;font-weight:500;text-transform:uppercase;letter-spacing:.05em;color:var(--muted-foreground);margin-bottom:6px}
@@ -1360,38 +1409,55 @@
         .log-panel-actions{display:flex;gap:6px;flex-shrink:0}
         .log-panel-actions .btn{padding:5px 9px;font-size:10px;font-weight:600}
         @media(max-width:1100px){.main-grid{grid-template-columns:1fr}.right-col{min-height:auto}.right-col .log-panel .log{max-height:400px}}
-        /* Fullscreen: camera left, system log docked right */
-        #rightCol:fullscreen,#rightCol:-webkit-full-screen{
+        /* Camera full screen: camera left, system log docked right.
+           Driven by a class the script sets (.cam-fs), NOT by :fullscreen — a rule that
+           also lists :-webkit-full-screen is thrown away whole by Firefox, which left
+           the feed at its natural (portrait) height and cut the bottom off. */
+        #rightCol.cam-fs{
+            position:fixed;inset:0;z-index:9000;margin:0;max-width:none;overflow:hidden;
             flex-direction:row;background:var(--background);padding:14px;gap:14px;
             width:100vw;height:100vh;box-sizing:border-box}
-        #rightCol:fullscreen .camera-panel,#rightCol:-webkit-full-screen .camera-panel{
-            flex:1;min-width:0;display:flex;flex-direction:column;margin:0;padding:12px}
-        #rightCol:fullscreen .camera-panel #cameraWrap,#rightCol:-webkit-full-screen .camera-panel #cameraWrap{
-            flex:1;min-height:0;height:0}
-        /* Hide camera controls and FPS readout when fullscreen to maximise feed area */
-        #rightCol:fullscreen .camera-panel .control-panel,
-        #rightCol:-webkit-full-screen .camera-panel .control-panel,
-        #rightCol:fullscreen #cameraMappingInfo,
-        #rightCol:-webkit-full-screen #cameraMappingInfo,
-        #rightCol:fullscreen #cameraFpsBar,
-        #rightCol:-webkit-full-screen #cameraFpsBar,
-        #rightCol:fullscreen .camera-panel .panel-title,
-        #rightCol:-webkit-full-screen .camera-panel .panel-title{
-            display:none}
-        #rightCol:fullscreen .log-panel,#rightCol:-webkit-full-screen .log-panel{
+        #rightCol.cam-fs .camera-panel{
+            flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;margin:0;padding:12px}
+        #rightCol.cam-fs .camera-panel #cameraWrap{
+            flex:1;min-height:0;height:auto;aspect-ratio:auto !important}
+        /* Hide camera controls and FPS readout in full screen to maximise the feed */
+        #rightCol.cam-fs .camera-panel .control-panel,
+        #rightCol.cam-fs #cameraMappingInfo,
+        #rightCol.cam-fs #cameraFpsBar,
+        #rightCol.cam-fs .camera-panel .panel-title{display:none}
+        #rightCol.cam-fs .log-panel{
             flex:0 0 380px;max-width:38vw;display:flex;flex-direction:column;
             min-height:0;margin:0;padding:12px;overflow:hidden}
-        #rightCol:fullscreen .log-panel .log-panel-head,
-        #rightCol:-webkit-full-screen .log-panel .log-panel-head{
-            flex-shrink:0;margin-bottom:8px}
-        #rightCol:fullscreen .log-panel .log,#rightCol:-webkit-full-screen .log-panel .log{
-            flex:1;min-height:0;max-height:none;overflow-y:auto}
+        #rightCol.cam-fs .log-panel .log-panel-head{flex-shrink:0;margin-bottom:8px}
+        #rightCol.cam-fs .log-panel .log{flex:1;min-height:0;max-height:none;overflow-y:auto}
         @media(max-width:900px){
-            #rightCol:fullscreen,#rightCol:-webkit-full-screen{flex-direction:column}
-            #rightCol:fullscreen .log-panel,#rightCol:-webkit-full-screen .log-panel{
-                flex:0 0 30vh;max-width:none}
+            #rightCol.cam-fs{flex-direction:column}
+            #rightCol.cam-fs .log-panel{flex:0 0 30vh;max-width:none}
         }
+        /* The feed always fills its box and is scaled to fit — never cropped, in any
+           browser (no reliance on percentage heights inside flex items). */
+        #cameraWrap #cameraFeed{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+        #cameraWrap #cameraPlaceholder{position:absolute;inset:0}
         @media(max-width:700px){.left-grid{grid-template-columns:1fr}}
+        /* Wide screens: three columns. Top row = Connection | Blade Configuration | Grinding
+           Loop Control; Detection Data runs full width with its three sections side by side
+           (same column lines), so it is ~600 px tall instead of ~1050; Blade Scan below. */
+        @media(min-width:1600px){
+            .left-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+            .left-grid>.lg-conn{order:1}
+            .left-grid>.lg-blade{order:2}
+            .left-grid>.lg-loop{order:3}
+            .left-grid>.lg-det{order:4;grid-column:1/-1}
+            .left-grid>.scan-panel{order:5}
+            .lg-det .det-body{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;align-items:start}
+            .lg-det .det-body>*{margin:0 !important}
+            .lg-det .det-body>*:not(.inspection-panel){border-top:none !important;padding-top:0 !important}
+            /* loop buttons in a third-width column: no wrapped labels; if all three
+               don't fit on one line, STOP takes its own full-width line */
+            .lg-loop .control-panel{flex-wrap:wrap}
+            .lg-loop .control-panel .btn{flex:1 1 0;min-width:max-content;padding-left:12px;padding-right:12px;white-space:nowrap}
+        }
         .panel{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:24px;position:relative;box-shadow:0 1px 0 0 hsl(0 0% 20%) inset,0 4px 6px -1px hsl(0 0% 0%/.4)}
         .panel-title{font-size:14px;font-weight:800;letter-spacing:-.01em;margin-bottom:20px;padding-bottom:12px;border-bottom:1px solid var(--border)}
         .form-group{margin-bottom:16px}
@@ -1491,6 +1557,18 @@
         @media(max-width:1100px){.scan-cols{grid-template-columns:1fr}}
         .scan-sub{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:hsl(170 70% 60%);margin:4px 0 10px}
         .scan-box{background:hsl(240,10%,5%);border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:14px}
+        .spd-row{margin-bottom:12px}
+        .spd-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+        .spd-head .form-label{margin-bottom:4px}
+        .spd-head small{display:block;color:var(--muted-foreground);font-weight:400;text-transform:none;letter-spacing:0;margin-top:1px}
+        .spd-head>span{white-space:nowrap}
+        .spd-ctl{display:flex;gap:8px;align-items:center}
+        .spd-ctl input[type=range]{flex:1;min-width:0}
+        .spd-ctl input[type=number]{width:74px;flex:none;padding:4px 6px}
+        .spd-robot{font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--muted-foreground);margin-top:3px}
+        .spd-robot.ok{color:hsl(142 74% 56%)}
+        .spd-robot.pend{color:hsl(38 92% 70%)}
+        .spd-robot.err{color:hsl(0 84% 66%)}
         .scan-check{display:flex;align-items:center;gap:8px;font-size:12px;margin-bottom:10px;cursor:pointer}
         .scan-check input{width:auto;accent-color:hsl(170 70% 45%)}
         .scan-eff{font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--muted-foreground);margin-top:-10px;margin-bottom:10px}
@@ -1498,7 +1576,7 @@
         .scan-phase.p-scanning,.scan-phase.p-starting,.scan-phase.p-fitting{color:hsl(38 92% 65%);border-color:hsl(38 92% 45%)}
         .scan-phase.p-ready,.scan-phase.p-grinding{color:hsl(142 74% 56%);border-color:hsl(142 76% 36%)}
         .scan-phase.p-complete,.scan-phase.p-finished{color:hsl(217 91% 75%);border-color:hsl(217 91% 50%)}
-        .scan-phase.p-failed,.scan-phase.p-aborted{color:hsl(0 84% 65%);border-color:hsl(0 84% 45%)}
+        .scan-phase.p-failed,.scan-phase.p-aborted,.scan-phase.p-stopped{color:hsl(0 84% 65%);border-color:hsl(0 84% 45%)}
         .scan-canvas-wrap{position:relative;background:var(--background);border:1px solid var(--border);border-radius:10px;padding:6px}
         .scan-canvas-wrap canvas{display:block;width:100%}
         .scan-legend{display:flex;flex-wrap:wrap;gap:14px;font-size:10px;color:var(--muted-foreground);margin:8px 2px 0}
@@ -1532,6 +1610,8 @@
             </span>
         </div>
         <div class="control-bar-right">
+            <button class="btn btn-info"    id="loopWinBtn"        onclick="toggleLoopWin()"    style="padding:8px 12px;font-size:11px" title="Live grinding-loop register values">◉ LOOP VALUES</button>
+            <button class="btn btn-info"    id="regMapBtn"         onclick="openRegMap()"       style="padding:8px 12px;font-size:11px" title="Modbus register map">▦ REGISTERS</button>
             <button class="btn btn-info"    id="nameBtn"           onclick="setMyName()"        style="padding:8px 12px;font-size:11px">✎ NAME</button>
             <button class="btn btn-info"    id="pinBtn"            onclick="setPin()"           style="padding:8px 12px;font-size:11px" title="Save the control PIN on this device">⚿ PIN</button>
             <button class="btn btn-success" id="takeControlBtn"    onclick="takeControlClicked()" style="padding:8px 14px;font-size:12px;font-weight:700;display:none">🕹 TAKE CONTROL</button>
@@ -1562,88 +1642,31 @@
         <div class="left-grid">
 
             <!-- Connection Panel -->
-            <div class="panel">
+            <div class="panel lg-conn">
                 <div class="panel-title">🔌 Connection Settings</div>
-                <div class="form-group"><label class="form-label">Robot IP Address</label><input type="text" id="robotIP" class="form-input" value="172.24.9.20"></div>
+                <div class="form-group"><label class="form-label">Robot IP Address</label><input type="text" id="robotIP" class="form-input" value="192.168.100.138"></div>
                 <div class="form-row">
                     <div class="form-group"><label class="form-label">Port</label><input type="number" id="robotPort" class="form-input" value="502"></div>
                     <div class="form-group"><label class="form-label">Unit ID</label><input type="number" id="unitID" class="form-input" value="1"></div>
                 </div>
                 <button class="btn btn-primary btn-connect" id="connectBtn" onclick="toggleConnection()">CONNECT TO ROBOT</button>
-                <div style="background:hsl(240,10%,5%);border:1px solid var(--border);border-radius:10px;padding:12px;font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--muted-foreground);line-height:1.9">
-                    <div style="color:var(--foreground);font-weight:600;margin-bottom:6px;font-size:11px">Register Map</div>
-                    <div><span style="color:hsl(280 80% 70%)">128-133</span> Config (Bay/Grinder/Angle/Depth/Len/Ver)</div>
-                    <div style="border-top:1px solid var(--border);margin:4px 0"></div>
-                    <div><span style="color:hsl(217 91% 70%)">134</span> DETECTION_X &nbsp;<span style="color:var(--muted-foreground)">(PC→Robot ×100)</span></div>
-                    <div><span style="color:hsl(217 91% 70%)">135</span> DETECTION_Y &nbsp;<span style="color:var(--muted-foreground)">(PC→Robot ×100)</span></div>
-                    <div><span style="color:hsl(217 91% 70%)">136</span> STATUS &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:var(--muted-foreground)">0=none 1=ok 2=err</span></div>
-                    <div><span style="color:hsl(38 92% 65%)">137</span>  START &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:var(--muted-foreground)">(PC→Robot)</span></div>
-                    <div><span style="color:hsl(142 74% 56%)">138</span> GRINDER_READY <span style="color:var(--muted-foreground)">(Robot→PC)</span></div>
-                    <div><span style="color:hsl(0 84% 65%)">139</span>  GRIND_START &nbsp;<span style="color:var(--muted-foreground)">(PC→Robot)</span></div>
-                    <div><span style="color:hsl(0 100% 70%);font-weight:700">140</span> <span style="color:hsl(0 100% 70%);font-weight:700">E-STOP</span> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:var(--muted-foreground)">(PC→Robot)</span></div>
-                    <div><span style="color:hsl(280 70% 75%);font-weight:700">141</span> <span style="color:hsl(280 70% 75%)">TEETH_INSPECT</span> <span style="color:var(--muted-foreground)">(Robot→PC 1=rec 0=stop)</span></div>
-                    <div><span style="color:hsl(280 70% 75%);font-weight:700">142</span> <span style="color:hsl(280 70% 75%)">ROBOT_ANGLE</span> &nbsp;<span style="color:var(--muted-foreground)">(Robot→PC ×10 signed °)</span></div>
-                    <div><span style="color:hsl(217 91% 70%);font-weight:700">143</span> <span style="color:hsl(217 91% 70%)">DETECTION_DEPTH</span> <span style="color:var(--muted-foreground)">(PC→Robot ×100 mm)</span></div>
-                    <div><span style="color:hsl(217 91% 70%)">150</span> POST_CUT_DEPTH <span style="color:var(--muted-foreground)">(PC→Robot ×100 mm)</span></div>
-                    <div style="border-top:1px solid var(--border);margin:4px 0"></div>
-                    <div style="color:hsl(170 70% 60%);font-weight:600">Blade scan</div>
-                    <div><span style="color:hsl(170 70% 60%)">160</span> SCAN_ENABLE <span style="color:var(--muted-foreground)">(PC→Robot 1=scan first)</span></div>
-                    <div><span style="color:hsl(170 70% 60%)">161</span> SCAN_STEP &nbsp;&nbsp;<span style="color:var(--muted-foreground)">(PC→Robot ×100 mm)</span></div>
-                    <div><span style="color:hsl(170 70% 60%)">162</span> SCAN_LENGTH <span style="color:var(--muted-foreground)">(PC→Robot ×10 mm)</span></div>
-                    <div><span style="color:hsl(170 70% 60%)">163</span> SCAN_PRE &nbsp;&nbsp;&nbsp;<span style="color:var(--muted-foreground)">(PC→Robot ×100 mm)</span></div>
-                    <div><span style="color:hsl(170 70% 60%)">164</span> SCAN_ACK &nbsp;&nbsp;&nbsp;<span style="color:var(--muted-foreground)">(PC→Robot = POS_SEQ)</span></div>
-                    <div><span style="color:hsl(170 70% 60%)">165</span> SCAN_RESULT <span style="color:var(--muted-foreground)">(PC→Robot 1=ok 2=fail)</span></div>
-                    <div><span style="color:hsl(142 74% 56%)">166</span> SCAN_STATE &nbsp;<span style="color:var(--muted-foreground)">(Robot→PC 0/1/2/3)</span></div>
-                    <div><span style="color:hsl(142 74% 56%)">167</span> POS_SEQ &nbsp;&nbsp;&nbsp;&nbsp;<span style="color:var(--muted-foreground)">(Robot→PC counter)</span></div>
-                    <div><span style="color:hsl(142 74% 56%)">168-170</span> POS_X/Y/Z <span style="color:var(--muted-foreground)">(Robot→PC ×100 mm)</span></div>
-                    <div><span style="color:hsl(170 70% 60%)">171</span> AXIS_MAP &nbsp;&nbsp;&nbsp;<span style="color:var(--muted-foreground)">(PC→Robot b0 swap b1 -along b2 -lat)</span></div>
-                </div>
+                <button class="btn btn-info" style="width:100%;margin-top:10px" onclick="openRegMap()">▦ MODBUS REGISTER MAP</button>
             </div>
 
             <!-- Grinding Loop Control Panel -->
-            <div class="panel">
+            <div class="panel lg-loop">
                 <div class="panel-title">⚙️ Grinding Loop Control</div>
-                <div class="loop-status-grid">
-                    <div class="reg-badge" id="badge-status"><div class="reg-badge-label">Status</div><div class="reg-badge-val" id="reg-status">—</div><div class="reg-badge-sub" id="reg-status-name">REG 136</div></div>
-                    <div class="reg-badge" id="badge-start"><div class="reg-badge-label">Start</div><div class="reg-badge-val" id="reg-start">—</div><div class="reg-badge-sub">REG 137</div></div>
-                    <div class="reg-badge" id="badge-grinder-ready"><div class="reg-badge-label">Grinder Ready</div><div class="reg-badge-val" id="reg-grinder-ready">—</div><div class="reg-badge-sub">REG 138</div></div>
-                    <div class="reg-badge" id="badge-grind-start"><div class="reg-badge-label">Grind Start</div><div class="reg-badge-val" id="reg-grind-start">—</div><div class="reg-badge-sub">REG 139</div></div>
-                    <div class="reg-badge" id="badge-x"><div class="reg-badge-label">X (mm)</div><div class="reg-badge-val" id="reg-x">—</div><div class="reg-badge-sub">REG 134</div></div>
-                    <div class="reg-badge" id="badge-y"><div class="reg-badge-label">Y (mm)</div><div class="reg-badge-val" id="reg-y">—</div><div class="reg-badge-sub">REG 135</div></div>
-                    <div class="reg-badge" id="badge-depth">
-                      <div class="reg-badge-label">Valley Depth (mm)</div>
-                      <div class="reg-badge-val" id="reg-depth">—</div>
-                      <div class="reg-badge-sub">REG 143</div>
-                    </div>
-                    <div class="reg-badge" id="badge-estop" style="grid-column:1/-1;border-color:hsl(0 0% 14.9%)"><div class="reg-badge-label">E-STOP — REG 140</div><div class="reg-badge-val" id="reg-estop" style="font-size:14px">—</div></div>
-                    <!-- REG 141 + 142 side by side -->
-                    <div class="reg-badge" id="badge-inspect" style="grid-column:span 2"><div class="reg-badge-label">Teeth Inspect — REG 141</div><div class="reg-badge-val" id="reg-inspect" style="font-size:14px">—</div><div class="reg-badge-sub" id="reg-inspect-sub">IDLE</div></div>
-                    <div class="reg-badge" id="badge-angle"><div class="reg-badge-label">Blade Angle — REG 142</div><div class="reg-badge-val" id="reg-angle" style="font-size:16px;color:hsl(280 70% 75%)">—</div><div class="reg-badge-sub">°</div></div>
-                </div>
-                <div class="loop-steps" id="loopSteps">
-                    <div class="loop-step" id="step1"><span class="step-dot"></span>1 · Write detection X/Y + STATUS=1</div>
-                    <div class="loop-step" id="step2"><span class="step-dot"></span>2 · Send START=1 → robot moves to tooth valley</div>
-                    <div class="loop-step" id="step3"><span class="step-dot"></span>3 · Wait for GRINDER_READY=1 (camera turns on)</div>
-                    <div class="loop-step" id="step4"><span class="step-dot"></span>4 · Re-detect, write new X/Y, send GRIND_START=1</div>
-                    <div class="loop-step" id="step5"><span class="step-dot"></span>5 · Robot grinds, resets GRIND_START=0 → next tooth</div>
-                </div>
+                <button class="btn btn-info" style="width:100%;margin-bottom:4px" onclick="openLoopWin()">◉ SHOW LOOP VALUES (REG 134–143)</button>
                 <div class="control-panel">
                     <button class="btn btn-success" onclick="startLoop()" disabled id="startBtn" style="font-size:12px;font-weight:700">🚀 START LOOP</button>
                     <button class="btn btn-info"    onclick="sendGrindStart()" disabled id="grindStartBtn" style="font-size:12px">⚙ GRIND START</button>
                     <button class="btn btn-danger"  onclick="stopLoop()"  disabled id="stopBtn" style="font-size:12px">■ STOP</button>
                 </div>
-                <button id="estopBtn" onclick="triggerEStop()" disabled
-                    style="width:100%;margin-top:14px;padding:18px;font-size:15px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;background:hsl(0 84% 38%);color:white;border:2px solid hsl(0 84% 55%);border-radius:calc(var(--radius) - 2px);cursor:pointer;transition:all .15s;box-shadow:0 0 0 0 hsl(0 84% 50%/.5);font-family:'Inter',sans-serif"
-                    onmouseover="this.style.background='hsl(0 84% 48%)';this.style.boxShadow='0 0 16px 4px hsl(0 84% 40%/.6)'"
-                    onmouseout="if(!window._estopActive){this.style.background='hsl(0 84% 38%)';this.style.boxShadow='0 0 0 0 hsl(0 84% 50%/.5)'}">
-                    🚨 EMERGENCY STOP
-                </button>
-                <button id="clearEstopBtn" onclick="clearEStop()" disabled style="display:none;width:100%;margin-top:8px;padding:10px;font-size:12px;font-weight:600;background:var(--warning);color:hsl(0 0% 9%);border:none;border-radius:calc(var(--radius) - 2px);cursor:pointer;font-family:'Inter',sans-serif;transition:opacity .2s">↺ CLEAR E-STOP (REG 140=0)</button>
                 <div style="margin-top:10px;font-size:11px;color:var(--muted-foreground);text-align:center" id="loopHint">Connect to robot to enable controls</div>
             </div>
 
             <!-- Configuration Panel -->
-            <div class="panel">
+            <div class="panel lg-blade">
                 <div class="panel-title">📋 Blade Configuration</div>
                 <div class="db-lookup-section">
                     <div class="db-lookup-title"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4.03 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4.03 3 9 3s9-1.34 9-3"/></svg>Load from Database</div>
@@ -1666,8 +1689,9 @@
             </div>
 
             <!-- Detection Panel -->
-            <div class="panel">
+            <div class="panel lg-det">
                 <div class="panel-title">📍 Detection Data</div>
+                <div class="det-body">
                 <div style="margin-bottom:14px">
                     <div style="font-size:11px;color:var(--muted-foreground);text-transform:uppercase;letter-spacing:1px;margin-bottom:8px">Manual Input</div>
                     <div class="form-row">
@@ -1798,6 +1822,7 @@
                         Samples recorded: <span id="inspLiveSamples">0</span>
                     </div>
                 </div>
+                </div><!-- /.det-body -->
             </div>
 
             <!-- ══ Blade Scan Panel (whole-blade map before grinding) ══ -->
@@ -1825,6 +1850,19 @@
                                 Every blade is scanned first and ground only from the whole-blade plan.
                                 The PC drives each cut itself — there is no live auto-detect loop.
                             </div>
+                            <div class="form-group">
+                                <label class="form-label">Depth target</label>
+                                <select id="scanDepthMode" class="form-input" onchange="scanDepthModeUi()">
+                                    <option value="fixed">Fixed — configured (REG 131)</option>
+                                    <option value="auto">Auto — deepest + min cut</option>
+                                </select>
+                            </div>
+                            <div class="form-row" id="scanAutoRow" style="display:none">
+                                <div class="form-group"><label class="form-label">Min cut (mm)</label><input type="number" step="0.01" min="0" max="1" id="scanMinCut" class="form-input" value="0.05"></div>
+                                <div class="form-group"><label class="form-label">Max depth (mm, 0 = off)</label><input type="number" step="0.05" min="0" id="scanMaxDepth" class="form-input" value="0"></div>
+                            </div>
+                            <label class="scan-check"><input type="checkbox" id="scanValleyOffsets" checked> Correct uneven valley spacing</label>
+                            <div class="form-group" id="scanOffsetRow"><label class="form-label">Ignore shifts under (mm)</label><input type="number" step="0.005" min="0.005" max="0.5" id="scanOffsetMin" class="form-input" value="0.03"></div>
                             <div class="form-row">
                                 <div class="form-group"><label class="form-label">Step (mm)</label><input type="number" step="0.5" min="0" id="scanStep" class="form-input" value="0"></div>
                                 <div class="form-group"><label class="form-label">Length (mm)</label><input type="number" step="1" min="0" id="scanLength" class="form-input" value="0"></div>
@@ -1833,6 +1871,51 @@
                             <div class="scan-eff" id="scanEffective">effective: —</div>
                             <button class="btn btn-primary" style="width:100%" onclick="saveScanSettings()" id="scanSaveBtn" disabled>WRITE SCAN SETTINGS</button>
                             <div id="scanNotes" style="font-size:10px;color:hsl(38 92% 70%);margin-top:8px;line-height:1.5"></div>
+                        </div>
+
+                        <div class="scan-box">
+                            <div class="scan-sub">Cutting motion → REG 175-181</div>
+                            <div class="form-group">
+                                <label class="form-label">How each valley is cut</label>
+                                <select id="cutMode" class="form-input" onchange="cutModeUi()">
+                                    <option value="sweep">Up &amp; down sweep (stepped)</option>
+                                    <option value="direct">Direct in (straight plunge)</option>
+                                </select>
+                            </div>
+                            <div id="cutSweepRows">
+                                <div class="spd-row">
+                                    <div class="spd-head"><label class="form-label">Up stroke <small>+Z, cuts at constant depth</small></label><span class="form-label"><b id="spdUpLabel">3.00</b> mm/s</span></div>
+                                    <div class="spd-ctl"><input type="range" min="0.5" max="20" step="0.1" id="spdUpRange" value="3"><input type="number" min="0.2" max="50" step="0.1" id="spdUp" class="form-input" value="3"></div>
+                                    <div class="spd-robot" id="spdUpUsed">robot: —</div>
+                                </div>
+                                <div class="spd-row">
+                                    <div class="spd-head"><label class="form-label">Down stroke <small>−Z, steps the depth</small></label><span class="form-label"><b id="spdDownLabel">5.00</b> mm/s</span></div>
+                                    <div class="spd-ctl"><input type="range" min="0.5" max="30" step="0.1" id="spdDownRange" value="5"><input type="number" min="0.2" max="50" step="0.1" id="spdDown" class="form-input" value="5"></div>
+                                    <div class="spd-robot" id="spdDownUsed">robot: —</div>
+                                </div>
+                                <div class="spd-row">
+                                    <div class="spd-head"><label class="form-label">Spark-out <small>final pass at full depth</small></label><span class="form-label"><b id="spdSparkLabel">10.00</b> mm/s</span></div>
+                                    <div class="spd-ctl"><input type="range" min="0.5" max="30" step="0.1" id="spdSparkRange" value="10"><input type="number" min="0.2" max="50" step="0.1" id="spdSpark" class="form-input" value="10"></div>
+                                    <div class="spd-robot" id="spdSparkUsed">robot: —</div>
+                                </div>
+                            </div>
+                            <div id="cutDirectRows" style="display:none">
+                                <div class="spd-row">
+                                    <div class="spd-head"><label class="form-label">Feed speed <small>straight plunge</small></label><span class="form-label"><b id="cutVelLabel">0.50</b> mm/s</span></div>
+                                    <div class="spd-ctl"><input type="range" min="0.05" max="5" step="0.05" id="cutVelRange" value="0.5"><input type="number" step="0.05" min="0.05" max="10" id="cutVel" class="form-input" value="0.5"></div>
+                                    <div class="spd-robot" id="cutVelUsed">robot: —</div>
+                                </div>
+                                <div class="form-group"><label class="form-label">Dwell at depth (s)</label><input type="number" step="0.1" min="0" max="10" id="cutDwell" class="form-input" value="1"></div>
+                                <div class="form-group"><label class="form-label">Height on the wheel (mm, ±5 from the sweep centre)</label><input type="number" step="0.1" min="-5" max="5" id="cutZ" class="form-input" value="0"></div>
+                                <div style="font-size:10px;color:var(--muted-foreground);margin:-6px 0 10px">Dwell and height are sent with APPLY CUT MODE.</div>
+                            </div>
+                            <div class="scan-eff" style="margin-top:0" id="cutEffective">robot: —</div>
+                            <button class="btn btn-info" style="width:100%" onclick="saveCutSettings()" id="cutSaveBtn" disabled>APPLY CUT MODE</button>
+                            <div style="font-size:10px;color:var(--muted-foreground);margin-top:8px;line-height:1.5">
+<b>Speeds are live</b> — no Apply needed. The robot reads them at the start of each cut, so a
+                                change applies from the next valley (one valley is never cut at two speeds). The green line
+                                under a slider = what the robot used on its last cut.
+                            </div>
                         </div>
 
                         <div class="scan-box">
@@ -1889,6 +1972,7 @@
                             <span><b style="background:hsl(38 92% 55%)"></b>heavy removal</span>
                             <span><b style="background:hsl(0 84% 60%)"></b>damaged tooth</span>
                             <span><b style="background:#fff"></b>ground</span>
+                            <span><i style="background:hsl(55 100% 60%);width:3px;height:10px"></i>spacing-corrected</span>
                         </div>
                         <div class="scan-sub" style="margin-top:14px" id="scanDepthTitle">Current depth per valley vs target</div>
                         <div class="scan-canvas-wrap"><canvas id="scanDepthCanvas" height="130"></canvas></div>
@@ -1903,7 +1987,7 @@
                         <div class="scan-warn" id="scanWarnings"></div>
                         <div class="control-panel">
                             <button class="btn btn-info" onclick="refitScan()" id="scanRefitBtn" disabled title="Re-stitch the last scan with the current calibration, pitch and depth">↻ RE-FIT LAST SCAN</button>
-                            <button class="btn btn-warning" onclick="clearScanPlan()" id="scanClearBtn" disabled>✕ CLEAR PLAN (use live detection)</button>
+                            <button class="btn btn-warning" onclick="clearScanPlan()" id="scanClearBtn" disabled>✕ CLEAR PLAN</button>
                         </div>
                     </div>
                 </div>
@@ -1959,6 +2043,72 @@
         </div><!-- /.right-col -->
     </div><!-- /.main-grid -->
 </div><!-- /.container -->
+
+<!-- ══ Grinding loop values (floating, live) ══ -->
+<div id="loopWin" class="float-win" style="display:none" role="dialog" aria-labelledby="loopWinTitle">
+    <div class="float-win-head" id="loopWinHead" title="Drag to move">
+        <div class="modal-title" id="loopWinTitle">⚙️ Grinding loop values<span class="live-dot"></span><span style="color:var(--muted-foreground);font-weight:400;font-size:11px">live</span></div>
+        <button class="modal-close" onclick="closeLoopWin()" title="Close (Esc)">✕</button>
+    </div>
+    <div class="float-win-body">
+                <div class="loop-status-grid">
+                    <div class="reg-badge" id="badge-status"><div class="reg-badge-label">Status</div><div class="reg-badge-val" id="reg-status">—</div><div class="reg-badge-sub" id="reg-status-name">REG 136</div></div>
+                    <div class="reg-badge" id="badge-start"><div class="reg-badge-label">Start</div><div class="reg-badge-val" id="reg-start">—</div><div class="reg-badge-sub">REG 137</div></div>
+                    <div class="reg-badge" id="badge-grinder-ready"><div class="reg-badge-label">Grinder Ready</div><div class="reg-badge-val" id="reg-grinder-ready">—</div><div class="reg-badge-sub">REG 138</div></div>
+                    <div class="reg-badge" id="badge-grind-start"><div class="reg-badge-label">Grind Start</div><div class="reg-badge-val" id="reg-grind-start">—</div><div class="reg-badge-sub">REG 139</div></div>
+                    <div class="reg-badge" id="badge-x"><div class="reg-badge-label">X (mm)</div><div class="reg-badge-val" id="reg-x">—</div><div class="reg-badge-sub">REG 134</div></div>
+                    <div class="reg-badge" id="badge-y"><div class="reg-badge-label">Y (mm)</div><div class="reg-badge-val" id="reg-y">—</div><div class="reg-badge-sub">REG 135</div></div>
+                    <div class="reg-badge" id="badge-depth">
+                      <div class="reg-badge-label">Valley Depth (mm)</div>
+                      <div class="reg-badge-val" id="reg-depth">—</div>
+                      <div class="reg-badge-sub">REG 143</div>
+                    </div>
+                    <div class="reg-badge" id="badge-estop" style="grid-column:1/-1;border-color:hsl(0 0% 14.9%)"><div class="reg-badge-label">E-STOP — REG 140</div><div class="reg-badge-val" id="reg-estop" style="font-size:14px">—</div></div>
+                    <!-- REG 141 + 142 side by side -->
+                    <div class="reg-badge" id="badge-inspect" style="grid-column:span 2"><div class="reg-badge-label">Teeth Inspect — REG 141</div><div class="reg-badge-val" id="reg-inspect" style="font-size:14px">—</div><div class="reg-badge-sub" id="reg-inspect-sub">IDLE</div></div>
+                    <div class="reg-badge" id="badge-angle"><div class="reg-badge-label">Blade Angle — REG 142</div><div class="reg-badge-val" id="reg-angle" style="font-size:16px;color:hsl(280 70% 75%)">—</div><div class="reg-badge-sub">°</div></div>
+                </div>
+                <div class="loop-steps" id="loopSteps">
+                    <div class="loop-step" id="step1"><span class="step-dot"></span>1 · Write detection X/Y + STATUS=1</div>
+                    <div class="loop-step" id="step2"><span class="step-dot"></span>2 · Send START=1 → robot moves to tooth valley</div>
+                    <div class="loop-step" id="step3"><span class="step-dot"></span>3 · Wait for GRINDER_READY=1 (camera turns on)</div>
+                    <div class="loop-step" id="step4"><span class="step-dot"></span>4 · Re-detect, write new X/Y, send GRIND_START=1</div>
+                    <div class="loop-step" id="step5"><span class="step-dot"></span>5 · Robot grinds, resets GRIND_START=0 → next tooth</div>
+                </div>
+    </div>
+</div>
+
+<!-- ══ Emergency stop: fixed, always visible ══ -->
+<div id="estopDock" class="estop-dock">
+    <button id="estopBtn" onclick="triggerEStop()" disabled
+        title="Emergency stop — always on top (REG 140 = 1)" style="padding:18px;font-size:15px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;background:hsl(0 84% 38%);color:white;border:2px solid hsl(0 84% 55%);border-radius:calc(var(--radius) - 2px);cursor:pointer;transition:all .15s;box-shadow:0 0 0 0 hsl(0 84% 50%/.5);font-family:'Inter',sans-serif"
+        onmouseover="this.style.background='hsl(0 84% 48%)';this.style.boxShadow='0 0 16px 4px hsl(0 84% 40%/.6)'"
+        onmouseout="if(!window._estopActive){this.style.background='hsl(0 84% 38%)';this.style.boxShadow='0 0 0 0 hsl(0 84% 50%/.5)'}">
+        🚨 EMERGENCY STOP
+    </button>
+    <button id="clearEstopBtn" onclick="clearEStop()" disabled style="display:none;font-size:12px;font-weight:600;background:var(--warning);color:hsl(0 0% 9%);border:none;border-radius:calc(var(--radius) - 2px);cursor:pointer;font-family:'Inter',sans-serif;transition:opacity .2s">↺ CLEAR E-STOP (REG 140=0)</button>
+</div>
+
+<!-- ══ Modbus Register Map ══ -->
+<div id="regMapOverlay" class="modal-overlay" style="display:none" onclick="if(event.target===this)closeRegMap()">
+    <div class="modal rm" role="dialog" aria-modal="true" aria-labelledby="regMapTitle">
+        <div class="modal-header">
+            <div class="modal-title" id="regMapTitle">▦ Modbus register map <span style="color:var(--muted-foreground);font-weight:400;font-size:12px">· Doosan slave, holding registers</span></div>
+            <button class="modal-close" onclick="closeRegMap()" title="Close (Esc)">✕</button>
+        </div>
+        <div class="modal-body">
+            <div class="rm-tools">
+                <input type="text" id="regMapFilter" class="form-input" placeholder="Filter: number, name or word (e.g. 179, speed, scan)" oninput="renderRegMap()">
+                <div class="rm-key"><span class="rm-dir pc">PC → ROBOT</span><span class="rm-dir rb">ROBOT → PC</span></div>
+            </div>
+            <table class="rm-table" id="regMapTable"></table>
+            <div class="rm-empty" id="regMapEmpty" style="display:none">No register matches.</div>
+            <div style="font-size:10.5px;color:var(--muted-foreground);margin-top:12px;line-height:1.5">
+                ×100 / ×10 = the value is sent multiplied (e.g. 3.00 mm/s → 300). Signed values use 16-bit two's complement.
+            </div>
+        </div>
+    </div>
+</div>
 
 <!-- ══ Camera Settings Modal ══ -->
 <div id="cameraSettingsOverlay" class="modal-overlay" style="display:none" onclick="if(event.target===this)closeCameraSettings()">
@@ -2228,7 +2378,8 @@
     const CONTROL_BTN_IDS = ['connectBtn','startBtn','grindStartBtn','stopBtn','clearEstopBtn',
         'dbLoadBtn','configBtn','detectionBtn','analyzeBtn','autoSendBtn','continuousBtn',
         'updateGrinderBtn','grinderAvgBtn','grinderManualBtn','inspToggleBtn','gridSelG1','gridSelG2',
-        'scanSaveBtn','calSaveBtn','scanRefitBtn','scanClearBtn','axSaveBtn'];
+        'scanSaveBtn','calSaveBtn','scanRefitBtn','scanClearBtn','axSaveBtn','cutSaveBtn',
+        'spdUpRange','spdUp','spdDownRange','spdDown','spdSparkRange','spdSpark','cutVelRange','cutVel'];
 
     function applyControlMode(){
         document.body.classList.toggle('viewer', !isController);
@@ -2369,6 +2520,142 @@
         clearTimeout(t._h); t._h=setTimeout(()=>{t.style.display='none';}, 3500);
     }
 
+    // ══ Grinding loop values window ═══════════════════════════════════
+    // The badges keep their ids, so the register polling updates them whether
+    // the window is open or not. No backdrop: START / STOP stay clickable.
+    function _loopWinPlace(x, y){
+        const w=document.getElementById('loopWin');
+        const r=w.getBoundingClientRect();
+        x=Math.min(Math.max(8, x), window.innerWidth - r.width - 8);
+        y=Math.min(Math.max(8, y), window.innerHeight - 60);
+        w.style.left=x+'px'; w.style.top=y+'px'; w.style.right='auto';
+        w.style.maxHeight=Math.max(180, window.innerHeight - y - 16)+'px';   // never runs off the bottom
+    }
+    function openLoopWin(){
+        const w=document.getElementById('loopWin');
+        w.style.display='flex';
+        try{ const p=JSON.parse(localStorage.getItem('loopWinPos')||'null'); if(p) _loopWinPlace(p[0], p[1]); }catch(e){}
+        document.getElementById('loopWinBtn').classList.add('on');
+    }
+    function closeLoopWin(){
+        document.getElementById('loopWin').style.display='none';
+        document.getElementById('loopWinBtn').classList.remove('on');
+    }
+    function toggleLoopWin(){
+        document.getElementById('loopWin').style.display==='none'?openLoopWin():closeLoopWin();
+    }
+    (function(){
+        const head=document.getElementById('loopWinHead');
+        let drag=null;
+        head.addEventListener('pointerdown',e=>{
+            if(e.target.closest('button')) return;
+            const r=document.getElementById('loopWin').getBoundingClientRect();
+            drag={dx:e.clientX-r.left, dy:e.clientY-r.top};
+            try{ head.setPointerCapture(e.pointerId); }catch(err){}
+        });
+        head.addEventListener('pointermove',e=>{ if(drag) _loopWinPlace(e.clientX-drag.dx, e.clientY-drag.dy); });
+        const end=()=>{
+            if(!drag) return; drag=null;
+            const w=document.getElementById('loopWin');
+            try{ localStorage.setItem('loopWinPos', JSON.stringify([parseFloat(w.style.left), parseFloat(w.style.top)])); }catch(e){}
+        };
+        head.addEventListener('pointerup',end); head.addEventListener('pointercancel',end);
+        window.addEventListener('resize',()=>{
+            const w=document.getElementById('loopWin');
+            if(w.style.display!=='none' && w.style.left) _loopWinPlace(parseFloat(w.style.left), parseFloat(w.style.top));
+        });
+        document.addEventListener('keydown',e=>{
+            if(e.key!=='Escape') return;
+            if(document.getElementById('regMapOverlay').style.display!=='none') return;   // Esc closes that first
+            if(document.getElementById('loopWin').style.display!=='none') closeLoopWin();
+        });
+    })();
+
+    // ══ Modbus register map pop-up ═════════════════════════════════════
+    // One list for the whole map: edit here when a register is added.
+    const REG_MAP=[
+      {sec:'Configuration', color:'hsl(280 80% 72%)', rows:[
+        ['128','BAY_ID','pc','','Bay number'],
+        ['129','GRINDER_ID','pc','','Grinder number'],
+        ['130','ANGLE','pc','×10 °','Blade tilt at the grinder (approach_grinder). Robot reads it unsigned: no negative angles'],
+        ['131','DEPTH','pc','×100 mm','Target cut depth. In auto-target mode the PC overwrites it with the plan’s target'],
+        ['132','LENGTH','pc','mm','Blade length'],
+        ['133','CONFIG_VERSION','pc','','Configuration version'],
+      ]},
+      {sec:'Cutting loop', color:'hsl(217 91% 72%)', rows:[
+        ['134','DETECTION_X','pc','×100 mm ±','Next move along the blade (axis map applied)'],
+        ['135','DETECTION_Y','pc','×100 mm ±','Next move into the blade, tips to the wheel (axis map applied)'],
+        ['136','STATUS','pc','','0 = stop · 1 = OK / go · 2 = error'],
+        ['137','START','pc','','1 = start · 0 = idle'],
+        ['138','GRINDER_READY','rb','','1 = blade at the grinder, ready for a move'],
+        ['139','GRIND_START','pc','','1 = cut now · the robot sets it back to 0 after each cut'],
+        ['140','E-STOP','pc','','1 = halt'],
+        ['141','TEETH_INSPECT','rb','','1 = record · 0 = stop'],
+        ['142','ROBOT_ANGLE','rb','×10 ° ±','Shown in the status bar. The current robot program does not write it'],
+        ['143','DETECTION_DEPTH','pc','×100 mm','Current valley depth: the fast approach stops 0.3 mm short of it'],
+        ['150','POST_CUT_DEPTH','pc','×100 mm','Measured after a cut (not used by the robot program)'],
+      ]},
+      {sec:'Blade scan', color:'hsl(170 70% 60%)', rows:[
+        ['160','SCAN_ENABLE','pc','','1 = scan the blade before grinding'],
+        ['161','SCAN_STEP','pc','×100 mm','Robot step between scan stops'],
+        ['162','SCAN_LENGTH','pc','×10 mm','Total +X travel of the scan'],
+        ['163','SCAN_PRE','pc','×100 mm','Back-off (−X) before the first stop'],
+        ['164','SCAN_ACK','pc','','= POS_SEQ of the stop the PC has captured'],
+        ['165','SCAN_RESULT','pc','','0 = pending · 1 = plan OK · 2 = failed'],
+        ['166','SCAN_STATE','rb','','0 idle · 1 scanning · 2 scan done · 3 grinding from the plan'],
+        ['167','POS_SEQ','rb','','+1 every time the robot publishes its position'],
+        ['168','POS_X','rb','×100 mm ±','grind_coord X from the scan origin (low word)'],
+        ['169','POS_Y','rb','×100 mm ±','grind_coord Y from the scan origin (low word)'],
+        ['170','POS_Z','rb','×100 mm ±','grind_coord Z from the scan origin'],
+        ['171','AXIS_MAP','pc','bits','b0 swap X/Y · b1 invert along-blade · b2 invert lateral'],
+        ['172','POS_X_HI','rb','','High word of X (X is 32-bit: low word in 168)'],
+        ['173','POS_Y_HI','rb','','High word of Y (low word in 169)'],
+        ['174','POS_FORMAT','rb','','2 = 32-bit X/Y (16-bit only reaches ±327.67 mm)'],
+      ]},
+      {sec:'Cutting motion · read by the robot at the start of every cut', color:'hsl(30 90% 65%)', rows:[
+        ['175','CUT_MODE','pc','','0 = up & down sweep · 1 = direct in'],
+        ['176','PLUNGE_VEL','pc','×100 mm/s','Direct-in feed speed (live slider)'],
+        ['177','PLUNGE_DWELL','pc','×10 s','Direct-in dwell at full depth'],
+        ['178','PLUNGE_Z','pc','×100 mm ±','Direct-in height on the wheel (±5 mm)'],
+        ['179','SWEEP_UP_VEL','pc','×100 mm/s','Up stroke, +Z at constant depth (live) · 0 = 3.0'],
+        ['180','SWEEP_DOWN_VEL','pc','×100 mm/s','Down stroke, −Z, steps the depth (live) · 0 = 5.0'],
+        ['181','SPARK_VEL','pc','×100 mm/s','Spark-out pass (live) · 0 = 10.0'],
+        ['182','USED_UP_VEL','rb','×100 mm/s','Up-stroke speed the last cut used · 0 = no cut yet'],
+        ['183','USED_DOWN_VEL','rb','×100 mm/s','Down-stroke speed the last cut used'],
+        ['184','USED_SPARK_VEL','rb','×100 mm/s','Spark-out speed the last cut used'],
+        ['185','USED_PLUNGE_VEL','rb','×100 mm/s','Direct-in feed the last cut used'],
+      ]},
+    ];
+    function _rmEsc(t){ return String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+    function renderRegMap(){
+        const q=(document.getElementById('regMapFilter').value||'').trim().toLowerCase();
+        let html='', n=0;
+        REG_MAP.forEach(g=>{
+            const rows=g.rows.filter(r=>!q || r.join(' ').toLowerCase().includes(q) || g.sec.toLowerCase().includes(q));
+            if(!rows.length) return;
+            html+=`<tr class="rm-sec"><td colspan="5" style="color:${g.color}">${_rmEsc(g.sec)}</td></tr>`;
+            rows.forEach(([reg,name,dir,unit,desc])=>{
+                n++;
+                html+=`<tr${q?' class="rm-hit"':''}><td class="rm-reg" style="color:${g.color}">${reg}</td>`+
+                      `<td class="rm-name">${_rmEsc(name)}</td>`+
+                      `<td><span class="rm-dir ${dir==='pc'?'pc':'rb'}">${dir==='pc'?'PC → ROBOT':'ROBOT → PC'}</span></td>`+
+                      `<td class="rm-unit">${_rmEsc(unit)}</td><td class="rm-desc">${_rmEsc(desc)}</td></tr>`;
+            });
+        });
+        document.getElementById('regMapTable').innerHTML=html;
+        document.getElementById('regMapEmpty').style.display=n?'none':'';
+    }
+    function openRegMap(){
+        document.getElementById('regMapFilter').value='';
+        renderRegMap();
+        document.getElementById('regMapOverlay').style.display='flex';
+        setTimeout(()=>document.getElementById('regMapFilter').focus(),0);
+    }
+    function closeRegMap(){ document.getElementById('regMapOverlay').style.display='none'; }
+    document.addEventListener('keydown',e=>{
+        if(e.key==='Escape' && document.getElementById('regMapOverlay').style.display!=='none') closeRegMap();
+    });
+
     // ══ Camera settings modal ══════════════════════════════════════════
     let _csData = null;
 
@@ -2507,40 +2794,52 @@
 
     // ── Camera fullscreen (camera + system log side by side) ───────────
     // We fullscreen the whole right column so the log rides along; CSS
-    // (#rightCol:fullscreen) flips it to a row: feed left, log right.
+    // (.cam-fs class on #rightCol) flips it to a row: feed left, log right.
+    // Full screen = real browser full screen when allowed; if the browser refuses
+    // (kiosk / policy / no API), the camera is maximised inside the window instead.
+    let _camPseudoFs=false;
+    function _setCamFs(on){
+        const col=document.getElementById('rightCol');
+        const wrap=document.getElementById('cameraWrap');
+        const btn=document.getElementById('cameraFsBtn');
+        if(col) col.classList.toggle('cam-fs',on);
+        const dock=document.getElementById('estopDock');
+        if(dock && col) (on?col:document.body).appendChild(dock);
+        if(btn){ btn.textContent=on?'⛗':'⛶'; btn.title=on?'Exit full screen (F / Esc)':'Full screen (F)'; }
+        if(wrap) wrap.style.aspectRatio=on?'auto':'16/9';
+        if(on){
+            const lg=document.getElementById('systemLog');
+            if(lg) setTimeout(()=>{lg.scrollTop=lg.scrollHeight;},50);
+        }
+        // let any overlay canvas re-measure the new image size
+        setTimeout(()=>window.dispatchEvent(new Event('resize')),60);
+    }
     function toggleCameraFullscreen(){
         const el=document.getElementById('rightCol');
         if(!el) return;
         const fsEl=document.fullscreenElement||document.webkitFullscreenElement;
-        if(!fsEl){
-            const req=el.requestFullscreen||el.webkitRequestFullscreen;
-            if(req) req.call(el).catch(err=>console.warn('Fullscreen failed:',err));
-        }else{
-            const exit=document.exitFullscreen||document.webkitExitFullscreen;
-            if(exit) exit.call(document);
+        if(fsEl||_camPseudoFs){
+            if(_camPseudoFs){ _camPseudoFs=false; _setCamFs(false); }
+            if(fsEl){ const exit=document.exitFullscreen||document.webkitExitFullscreen; if(exit) exit.call(document); }
+            return;
         }
+        const fallback=(why)=>{ if(why) console.warn('Full screen refused, maximising in the window:',why);
+                                _camPseudoFs=true; _setCamFs(true); };
+        const req=el.requestFullscreen||el.webkitRequestFullscreen;
+        if(!req){ fallback('no Fullscreen API'); return; }
+        try{
+            const pr=req.call(el);
+            if(pr&&typeof pr.catch==='function') pr.catch(err=>fallback(err&&err.message));
+        }catch(err){ fallback(err&&err.message); }
     }
-    // Swap icon + let the feed fill the available height while fullscreen
     function _onFsChange(){
-        const col=document.getElementById('rightCol');
-        const wrap=document.getElementById('cameraWrap');
-        const btn=document.getElementById('cameraFsBtn');
+        if(_camPseudoFs) return;
         const fsEl=document.fullscreenElement||document.webkitFullscreenElement;
-        const isFs=(fsEl===col);
-        if(btn) btn.textContent=isFs?'⛗':'⛶';
-        if(wrap){
-            // In fullscreen: drop the fixed 16:9 ratio and let CSS flex:1 fill
-            // the panel height. Do NOT set height:100% — that fights the flex
-            // layout and pushes the frame downward past the panel title.
-            wrap.style.aspectRatio=isFs?'auto':'16/9';
-            wrap.style.height='';  // always clear; CSS handles fullscreen height via flex:1
-        }
-        // Keep the log pinned to the newest entry after the layout change
-        if(isFs){
-            const lg=document.getElementById('systemLog');
-            if(lg) setTimeout(()=>{lg.scrollTop=lg.scrollHeight;},50);
-        }
+        _setCamFs(fsEl===document.getElementById('rightCol'));
     }
+    document.addEventListener('keydown',e=>{
+        if(e.key==='Escape'&&_camPseudoFs){ _camPseudoFs=false; _setCamFs(false); }
+    });
     document.addEventListener('fullscreenchange',_onFsChange);
     document.addEventListener('webkitfullscreenchange',_onFsChange);
     // Press F to toggle (ignored while typing in a field)
@@ -3534,9 +3833,11 @@
     let scanPollId=null, _scanPhase=null, _scanPlanCreated=undefined, _scanPlan=null;
     let _scanStatus=null, _scanFormLoaded=false, _calFormGid=null, _scanPlanTick=0;
     const SCAN_STATE_NAMES={0:'IDLE',1:'SCANNING',2:'SCAN DONE',3:'GRINDING (PLAN)'};
-    const SCAN_BTN_IDS=['scanSaveBtn','calSaveBtn','scanRefitBtn','scanClearBtn','axSaveBtn'];
+    const SCAN_BTN_IDS=['scanSaveBtn','calSaveBtn','scanRefitBtn','scanClearBtn','axSaveBtn','cutSaveBtn',
+        'spdUpRange','spdUp','spdDownRange','spdDown','spdSparkRange','spdSpark','cutVelRange','cutVel'];
+    let _cutFormLoaded=false;
     let _axFormGid=null;
-    let _scanView='auto', _scanLive=null, _scanLiveKey=null;
+    let _scanView='auto', _scanLive=null, _scanLiveKey=null, _lastDriverWait=null;
     function scanLiveMode(){
         if(_scanView==='live') return true;
         if(_scanView==='plan') return false;
@@ -3595,11 +3896,20 @@
             ?'<span class="indicator active"></span>SCAN PLAN (PC)':'SCAN PLAN';
         document.getElementById('badge-plan-mode').className='reg-badge'+(s.plan_active?' active-green':'');
         const lm=s.last_move;
-        document.getElementById('scanProgress').textContent=lm?`valley ${lm.done+1}/${lm.total} (${lm.valley})`:'—';
+        document.getElementById('scanProgress').textContent=s.driver_wait?'waiting — see log'
+            :(lm?`valley ${lm.done+1}/${lm.total} (${lm.valley})`:'—');
+        if(s.driver_wait && s.driver_wait!==_lastDriverWait) log(`⏳ Cut driver: ${s.driver_wait}`,'warning');
+        _lastDriverWait=s.driver_wait||null;
 
         // settings form (filled once; afterwards the operator owns it)
         const st=s.settings||{};
         if(!_scanFormLoaded && st.step_mm!==undefined){
+            document.getElementById('scanDepthMode').value=st.depth_mode||'fixed';
+            document.getElementById('scanMinCut').value=st.min_cut_mm??0.05;
+            document.getElementById('scanMaxDepth').value=st.max_depth_mm??0;
+            document.getElementById('scanValleyOffsets').checked=st.valley_offsets!==false;
+            document.getElementById('scanOffsetMin').value=st.offset_min_mm??0.03;
+            scanDepthModeUi();
             document.getElementById('scanStep').value=st.step_auto?0:st.step_mm;
             document.getElementById('scanLength').value=st.length_auto?0:st.length_mm;
             document.getElementById('scanPre').value=st.pre_auto?0:st.pre_mm;
@@ -3607,6 +3917,7 @@
         }
         const g=st.geometry;
         document.getElementById('scanEffective').textContent=
+            `depth: ${st.depth_mode==='auto'?`AUTO (deepest + ${st.min_cut_mm} mm${st.max_depth_mm?`, max ${st.max_depth_mm} mm`:', no max'})`:'FIXED (REG 131)'} · `+
             `effective: step ${st.step_mm} mm · length ${st.length_mm} mm · back-off ${st.pre_mm} mm`+
             (g?` · strip ${g.strip_mm} mm (rows ${g.row_lo}-${g.row_hi})`:'')+
             ` · ${st.enabled?'SCAN ON':'scan off'}`;
@@ -3620,6 +3931,18 @@
             document.getElementById('calFlip').checked=!!st.calibration.flip_lateral;
         }
 
+        if(st.cut_mode!==undefined){
+            if(!_cutFormLoaded){
+                document.getElementById('cutMode').value=st.cut_mode;
+                document.getElementById('cutDwell').value=st.plunge_dwell_s;
+                document.getElementById('cutZ').value=st.plunge_z_mm;
+                cutModeUi(); _cutFormLoaded=true;
+            }
+            spdSync(st);
+            document.getElementById('cutEffective').textContent='robot: '+(st.cut_mode==='direct'
+                ?`DIRECT IN — feed ${(+st.plunge_vel_mm_s).toFixed(2)} mm/s, dwell ${(+st.plunge_dwell_s).toFixed(1)} s, height ${st.plunge_z_mm>=0?'+':''}${(+st.plunge_z_mm).toFixed(1)} mm`
+                :`UP & DOWN — up ${(+st.sweep_up_vel_mm_s).toFixed(2)} · down ${(+st.sweep_down_vel_mm_s).toFixed(2)} · spark-out ${(+st.spark_vel_mm_s).toFixed(2)} mm/s`);
+        }
         if(st.axis_map && st.grinder_id!==undefined && _axFormGid!==st.grinder_id){
             _axFormGid=st.grinder_id;
             document.getElementById('axGrinderId').textContent=st.grinder_id;
@@ -3655,6 +3978,7 @@
         else if(ph==='complete') log(`🧭 ${s.message}`,'success');
         else if(ph==='failed') log(`🧭 Scan failed: ${s.message}`,'error');
         else if(ph==='aborted') log('🧭 Robot aborted the scan','warning');
+        else if(ph==='stopped') log(`🧭 Plan stopped: ${s.message}`,'error');
         else if(ph==='finished') log(`🧭 ${s.message}`,'info');
     }
 
@@ -3672,12 +3996,14 @@
             set('stPitchSub',`nominal ${_fmt(p.pitch_nominal_mm,2)} · coherence ${_fmt(p.pitch_quality,2)}`);
             set('stStraight',`${_fmt(st.floor_before_pp_mm,3)} → ${_fmt(st.floor_after_pp_mm,3)}`);
             set('stRemoval',`${_fmt(st.removal_max_mm,3)} / ${_fmt(st.removal_mean_mm,3)}`);
-            set('stTarget',`mm · target depth ${_fmt(p.target_depth_mm,2)} mm`);
+            set('stTarget',p.depth_mode==='auto'&&p.auto_target
+                ?`mm · AUTO target ${_fmt(p.target_depth_mm,2)} = deepest ${_fmt(p.auto_target.deepest_mm,3)} (${p.auto_target.deepest_valley}) + ${_fmt(p.auto_target.min_cut_mm,2)}`
+                :`mm · target depth ${_fmt(p.target_depth_mm,2)} mm (fixed)`);
         }
         const box=document.getElementById('scanWarnings');
         const lines=[];
         if(p&&!p.ok) lines.push(`<div>✗ ${p.message}</div>`);
-        (s.warnings||[]).forEach(w=>lines.push(`<div>⚠ ${w}</div>`));
+        (s.warnings||[]).forEach(w=>lines.push((w.startsWith('auto target ')||w.startsWith('spacing correction:'))?`<div class="ok">ⓘ ${w}</div>`:`<div>⚠ ${w}</div>`));
         if(s.crosscheck&&s.crosscheck.message&&s.crosscheck.ok!==false)
             lines.push(`<div class="ok">✓ ${s.crosscheck.message}</div>`);
         if(p&&p.ok&&p.refine&&p.refine.implied_ppm_error_pct!==undefined&&Math.abs(p.refine.implied_ppm_error_pct)<=0.25)
@@ -3772,6 +4098,12 @@
             c.strokeStyle='hsl(300 80% 65%)'; c.setLineDash([6,4]); c.beginPath();
             c.moveTo(X(u0),Y(tip(u0)-tgt)); c.lineTo(X(u1),Y(tip(u1)-tgt)); c.stroke(); c.setLineDash([]);
         }
+        // spacing-corrected valleys: grey tick = regular-pitch position, yellow line = where it is ground
+        vals.forEach(v=>{ if(!v.offset_mm) return;
+            const yT=Y(tip(v.u)-(tgt??0)), yF=Y(v.v_floor??tip(v.u));
+            c.strokeStyle='hsl(0 0% 55%)'; c.lineWidth=1; c.beginPath(); c.moveTo(X(v.u_lattice),yF+6); c.lineTo(X(v.u_lattice),yF+16); c.stroke();
+            c.strokeStyle='hsl(55 100% 60%)'; c.lineWidth=2; c.beginPath(); c.moveTo(X(v.u),yF-4); c.lineTo(X(v.u),Math.max(yF+16,yT)); c.stroke();
+        });
         // valley floors
         const nextIdx=_scanStatus&&_scanStatus.last_move?_scanStatus.last_move.index:null;
         vals.forEach(v=>{ if(v.v_floor===null) return;
@@ -3891,20 +4223,139 @@
         if(!best) return;
         const v=best.v; _scanHoverIdx=v.i;
         const fl=(v.flags||[]).length?' · '+v.flags.join(', '):'';
+        const off=v.offset?(v.offset.result==='applied'
+            ?` · ground ${v.offset_mm>0?'+':''}${(v.offset_mm*1000).toFixed(0)} µm off the regular pitch (${v.offset.views} stops agree within ${(v.offset.spread_mm*1000).toFixed(0)} µm)`
+            :` · looks ${(v.offset.merged_shift_mm*1000).toFixed(0)} µm off pitch but not corrected (${v.offset.result})`):'';
         document.getElementById('scanReadout').textContent=
             `Valley ${v.between} · depth now ${_fmt(v.current_depth)} mm → target ${_fmt(_scanPlan.target_depth_mm,2)} · `+
-            `removal ${_fmt(v.removal)} mm${fl}${v.done?' · ground ✓':''}`;
+            `removal ${_fmt(v.removal)} mm${fl}${off}${v.done?' · ground ✓':''}`;
         drawScanPlots();
+    }
+
+    function scanDepthModeUi(){
+        document.getElementById('scanAutoRow').style.display=
+            document.getElementById('scanDepthMode').value==='auto'?'':'none';
+    }
+
+    function cutModeUi(){
+        const direct=document.getElementById('cutMode').value==='direct';
+        document.getElementById('cutDirectRows').style.display=direct?'':'none';
+        document.getElementById('cutSweepRows').style.display=direct?'none':'';
+    }
+
+    // ── Live cutting speeds ────────────────────────────────────────────────
+    // Each slider sends ONLY its own value (debounced) to /api/cut/settings,
+    // which writes REG 175-181 at once. The robot reads them at the start of
+    // every cut and echoes what it used in REG 182-185 (shown under the slider).
+    const SPEEDS=[
+        {key:'sweep_up_vel_mm_s',   ui:'spdUp',   used:'up',     name:'Up stroke',   min:0.2,  max:50},
+        {key:'sweep_down_vel_mm_s', ui:'spdDown', used:'down',   name:'Down stroke', min:0.2,  max:50},
+        {key:'spark_vel_mm_s',      ui:'spdSpark',used:'spark',  name:'Spark-out',   min:0.2,  max:50},
+        {key:'plunge_vel_mm_s',     ui:'cutVel',  used:'plunge', name:'Direct-in feed', min:0.05, max:10,
+         label:'cutVelLabel', range:'cutVelRange', out:'cutVelUsed'},
+    ];
+    const _spd={};          // key -> {timer, sending, sent, err}
+    function _spdEls(sp){
+        return {num:document.getElementById(sp.ui),
+                rng:document.getElementById(sp.range||sp.ui+'Range'),
+                lbl:document.getElementById(sp.label||sp.ui+'Label'),
+                out:document.getElementById(sp.out||sp.ui+'Used')};
+    }
+    function _spdShow(sp, v){
+        const e=_spdEls(sp);
+        e.num.value=v; e.rng.value=Math.min(+e.rng.max, Math.max(+e.rng.min, v));
+        e.lbl.textContent=(+v).toFixed(2);
+    }
+    function _spdQueue(sp, v, now){
+        const st=_spd[sp.key]||(_spd[sp.key]={});
+        st.want=v; st.err=null;
+        clearTimeout(st.timer);
+        st.timer=setTimeout(()=>_spdSend(sp), now?0:250);
+        _spdReadout(sp);
+    }
+    async function _spdSend(sp){
+        const st=_spd[sp.key]; if(!st||st.want===undefined) return;
+        if(st.sending){ clearTimeout(st.timer); st.timer=setTimeout(()=>_spdSend(sp),150); return; }  // keep order
+        const v=st.want; st.sending=true; _spdReadout(sp);
+        try{
+            const r=await fetch(`${API_BASE}/cut/settings`,{method:'POST',headers:{'Content-Type':'application/json'},
+                                body:JSON.stringify({[sp.key]:v})});
+            const d=await r.json();
+            if(d.success){
+                st.sent=v;
+                if(st.want===v) st.want=undefined;
+                if(_scanStatus&&_scanStatus.settings) _scanStatus.settings[sp.key]=v;   // until the next poll
+                log(`🔪 ${sp.name} ${(+v).toFixed(2)} mm/s ${d.written?'→ robot, applies from the next cut':'saved (robot not connected)'}`,'success');
+            }else{ st.err=d.message||'rejected'; log(`🔪 ${sp.name}: ${st.err}`,'error'); }
+        }catch(e){ st.err=e.message; log(`🔪 ${sp.name} not sent: ${e.message}`,'error'); }
+        st.sending=false;
+        _spdReadout(sp);
+    }
+    function _spdReadout(sp){
+        const e=_spdEls(sp), st=_spd[sp.key]||{}, s=_scanStatus&&_scanStatus.settings;
+        const set=st.want!==undefined?st.want:(s?+s[sp.key]:+e.num.value);
+        const used=s&&s.cut_used?+s.cut_used[sp.used]:0;
+        let txt, cls='';
+        if(st.err){ txt=`not sent: ${st.err}`; cls='err'; }
+        else if(st.want!==undefined||st.sending){ txt=`sending ${(+set).toFixed(2)}…`; cls='pend'; }
+        else if(!used){ txt=`robot: no cut yet — uses ${(+set).toFixed(2)} on the next cut`; }
+        else if(Math.abs(used-set)<0.006){ txt=`robot: ${used.toFixed(2)} mm/s on the last cut ✓`; cls='ok'; }
+        else { txt=`robot: ${used.toFixed(2)} on the last cut → ${(+set).toFixed(2)} from the next cut`; cls='pend'; }
+        e.out.textContent=txt; e.out.className='spd-robot'+(cls?' '+cls:'');
+    }
+    function spdSync(st){
+        // Server values into the sliders, except one this dashboard is changing
+        // right now (focused or still sending) — so two dashboards stay in step.
+        SPEEDS.forEach(sp=>{
+            const e=_spdEls(sp), my=_spd[sp.key]||{};
+            const busy=my.want!==undefined||my.sending||document.activeElement===e.num||document.activeElement===e.rng;
+            if(!busy && st[sp.key]!==undefined) _spdShow(sp, +st[sp.key]);
+            _spdReadout(sp);
+        });
+    }
+    function initSpeedControls(){
+        SPEEDS.forEach(sp=>{
+            const e=_spdEls(sp);
+            e.rng.addEventListener('input',()=>{ e.num.value=e.rng.value; e.lbl.textContent=(+e.rng.value).toFixed(2); _spdQueue(sp,+e.rng.value,false); });
+            e.rng.addEventListener('change',()=>{ _spdQueue(sp,+e.rng.value,true); });
+            const fromNum=now=>{
+                let v=parseFloat(e.num.value);
+                if(!isFinite(v)) return;
+                v=Math.min(sp.max, Math.max(sp.min, v));
+                if(now){ e.num.value=v; }
+                e.rng.value=Math.min(+e.rng.max, Math.max(+e.rng.min, v)); e.lbl.textContent=v.toFixed(2);
+                _spdQueue(sp, v, now);
+            };
+            e.num.addEventListener('input',()=>fromNum(false));
+            e.num.addEventListener('change',()=>fromNum(true));
+        });
+    }
+    initSpeedControls();
+
+    async function saveCutSettings(){
+        const body={cut_mode:document.getElementById('cutMode').value,
+                    plunge_dwell_s:parseFloat(document.getElementById('cutDwell').value),
+                    plunge_z_mm:parseFloat(document.getElementById('cutZ').value)};
+        try{
+            const d=await (await fetch(`${API_BASE}/cut/settings`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
+            log(d.success?`🔪 Cutting motion: ${d.message}`:`Cutting motion: ${d.message}`,d.success?'success':'error');
+        }catch(e){ log(`Cutting motion error: ${e.message}`,'error'); }
+        pollScan();
     }
 
     async function saveScanSettings(){
         const num=id=>parseFloat(document.getElementById(id).value)||0;
         const body={enabled:true, use_plan:true,
+                    depth_mode:document.getElementById('scanDepthMode').value,
+                    min_cut_mm:parseFloat(document.getElementById('scanMinCut').value)||0,
+                    max_depth_mm:parseFloat(document.getElementById('scanMaxDepth').value)||0,
+                    valley_offsets:document.getElementById('scanValleyOffsets').checked,
+                    offset_min_mm:parseFloat(document.getElementById('scanOffsetMin').value)||0.03,
                     step_mm:num('scanStep'), length_mm:num('scanLength'), pre_mm:num('scanPre')};
         try{
             const d=await (await fetch(`${API_BASE}/scan/settings`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
             if(d.success){ const s=d.settings;
-                log(`🧭 ${d.message}: ${s.enabled?'scan ON':'scan OFF'}, step ${s.step_mm} mm, length ${s.length_mm} mm, back-off ${s.pre_mm} mm`,'success');
+                log(`🧭 ${d.message}: depth ${s.depth_mode==='auto'?`AUTO (deepest + ${s.min_cut_mm} mm, max ${s.max_depth_mm||'off'})`:'FIXED'}, step ${s.step_mm} mm, length ${s.length_mm} mm, back-off ${s.pre_mm} mm`,'success');
                 (s.notes||[]).forEach(n=>log('🧭 '+n,'warning')); }
             else log(`🧭 Scan settings: ${d.message}`,'error');
         }catch(e){ log(`Scan settings error: ${e.message}`,'error'); }
@@ -3956,7 +4407,7 @@
     }
 
     async function clearScanPlan(){
-        if(!confirm('Clear the scan plan?\n\nGrinding will use live per-frame detection.')) return;
+        if(!confirm('Clear the scan plan?\n\nThe blade will not be ground until it is scanned again.')) return;
         try{
             const d=await (await fetch(`${API_BASE}/scan/clear`,{method:'POST'})).json();
             log(`🧭 ${d.message}`,d.success?'warning':'error');
