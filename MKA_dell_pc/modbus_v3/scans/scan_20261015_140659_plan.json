@@ -1,0 +1,75 @@
+{
+ "ok": false,
+ "message": "edge is not periodic (coherence 0.02)",
+ "warnings": [
+  "only 84% of the scanned length has edge data (step too long, or blade end/holder in view)"
+ ],
+ "grinder_id": 1,
+ "calib": {
+  "px_per_mm": 76.812,
+  "angle_deg": 0.0,
+  "flip_lateral": false
+ },
+ "grinder_px": [
+  813.0,
+  797.0
+ ],
+ "created": 1792033619.351881,
+ "frames": 40,
+ "refine": {
+  "n": 39,
+  "du_mean_um": -6.1,
+  "du_max_um": 47.2,
+  "implied_ppm_error_pct": -0.157
+ },
+ "coverage": 0.8433,
+ "geometry": {
+  "row_lo": 72,
+  "row_hi": 1368,
+  "strip_mm": 16.87,
+  "step_mm": 8.0,
+  "pre_mm": 1.0
+ },
+ "scan_log": [
+  "[14:05:54] step 1 seq=1 X=-0.97 Y=-2.01 rows=870 U[1.91,18.64] du=+0.0um dv=+0.0um ",
+  "[14:05:55] step 2 seq=2 X=3.08 Y=-2.03 rows=742 U[-0.98,14.72] du=-29.6um dv=-15.7um ok",
+  "[14:05:57] step 3 seq=3 X=7.08 Y=-2.04 rows=728 U[-6.14,9.69] du=+2.4um dv=+35.0um ok",
+  "[14:05:58] step 4 seq=4 X=11.07 Y=-2.03 rows=827 U[-10.02,6.73] du=+18.9um dv=+50.0um ok",
+  "[14:06:00] step 5 seq=5 X=15.05 Y=-2.03 rows=782 U[-13.06,2.75] du=-11.1um dv=+50.0um ok",
+  "[14:06:01] step 6 seq=6 X=19.07 Y=-2.02 rows=791 U[-18.13,-2.24] du=+25.6um dv=+40.5um ok",
+  "[14:06:03] step 7 seq=7 X=23.07 Y=-2.03 rows=859 U[-21.99,-5.27] du=-24.4um dv=+39.6um ok",
+  "[14:06:04] step 8 seq=8 X=27.06 Y=-2.03 rows=807 U[-25.00,-9.26] du=+4.6um dv=+38.6um ok",
+  "[14:06:06] step 9 seq=9 X=31.08 Y=-2.01 rows=833 U[-30.14,-13.28] du=+29.8um dv=+41.4um ok",
+  "[14:06:07] step 10 seq=10 X=35.07 Y=-2.03 rows=867 U[-33.91,-17.27] du=-21.6um dv=+23.1um ok",
+  "[14:06:09] step 11 seq=11 X=39.06 Y=-2.03 rows=803 U[-36.98,-21.26] du=+19.0um dv=+29.7um ok",
+  "[14:06:10] step 12 seq=12 X=43.07 Y=-2.02 rows=824 U[-42.13,-26.12] du=+6.2um dv=+33.4um ok",
+  "[14:06:11] step 13 seq=13 X=47.06 Y=-2.03 rows=878 U[-45.99,-29.26] du=+2.5um dv=+25.0um ok",
+  "[14:06:13] step 14 seq=14 X=51.08 Y=-2.04 rows=831 U[-50.14,-33.28] du=+21.4um dv=+50.0um ok",
+  "[14:06:14] step 15 seq=15 X=55.05 Y=-2.02 rows=886 U[-54.11,-37.98] du=-37.1um dv=+36.5um ok",
+  "[14:06:16] step 16 seq=16 X=59.08 Y=-2.04 rows=992 U[-58.04,-41.28] du=+31.7um dv=+50.0um ok",
+  "[14:06:17] step 17 seq=17 X=63.07 Y=-2.03 rows=966 U[-62.13,-45.27] du=-22.8um dv=+41.8um ok",
+  "[14:06:19] step 18 seq=18 X=67.07 Y=-2.02 rows=991 U[-66.13,-49.83] du=-9.7um dv=+42.2um ok",
+  "[14:06:20] step 19 seq=19 X=71.07 Y=-2.02 rows=1043 U[-70.04,-53.27] du=-17.6um dv=+35.7um ok",
+  "[14:06:22] step 20 seq=20 X=75.06 Y=-2.03 rows=1002 U[-74.12,-57.26] du=-25.8um dv=+36.4um ok",
+  "[14:06:23] step 21 seq=21 X=79.07 Y=-2.03 rows=1036 U[-78.13,-61.69] du=+6.2um dv=+40.4um ok",
+  "[14:06:25] step 22 seq=22 X=83.08 Y=-2.03 rows=1099 U[-82.05,-65.28] du=+13.0um dv=+45.1um ok",
+  "[14:06:26] step 23 seq=23 X=87.05 Y=-2.02 rows=1114 U[-86.11,-69.25] du=-42.2um dv=+28.9um ok",
+  "[14:06:27] step 24 seq=24 X=91.06 Y=-2.02 rows=1146 U[-90.12,-73.52] du=+15.9um dv=+37.1um ok",
+  "[14:06:29] step 25 seq=25 X=95.06 Y=-2.02 rows=1168 U[-93.95,-77.26] du=-47.2um dv=+31.1um ok",
+  "[14:06:30] step 26 seq=26 X=99.07 Y=-2.03 rows=1143 U[-98.13,-81.27] du=+9.1um dv=+17.7um ok",
+  "[14:06:32] step 27 seq=27 X=103.07 Y=-2.04 rows=1150 U[-102.13,-85.40] du=-10.5um dv=+27.6um ok",
+  "[14:06:33] step 28 seq=28 X=107.06 Y=-2.02 rows=1223 U[-106.12,-89.26] du=-25.6um dv=+32.2um ok",
+  "[14:06:35] step 29 seq=29 X=111.07 Y=-2.02 rows=1234 U[-110.13,-93.27] du=+9.2um dv=+9.9um ok",
+  "[14:06:36] step 30 seq=30 X=115.07 Y=-2.03 rows=1290 U[-114.13,-97.27] du=-28.7um dv=+28.5um ok",
+  "[14:06:38] step 31 seq=31 X=119.06 Y=-2.02 rows=1296 U[-118.12,-101.26] du=-20.4um dv=+32.0um ok",
+  "[14:06:39] step 32 seq=32 X=123.06 Y=-2.02 rows=1296 U[-122.12,-105.26] du=-18.8um dv=+25.8um ok",
+  "[14:06:41] step 33 seq=33 X=127.06 Y=-2.03 rows=1296 U[-126.12,-109.26] du=-6.3um dv=+32.9um ok",
+  "[14:06:42] step 34 seq=34 X=131.06 Y=-2.02 rows=1296 U[-130.12,-113.26] du=+1.2um dv=+41.7um ok",
+  "[14:06:44] step 35 seq=35 X=135.06 Y=-2.02 rows=1296 U[-134.12,-117.26] du=-11.7um dv=+21.3um ok",
+  "[14:06:45] step 36 seq=36 X=139.07 Y=-2.03 rows=1296 U[-138.13,-121.27] du=+1.4um dv=+34.8um ok",
+  "[14:06:47] step 37 seq=37 X=143.06 Y=-2.02 rows=1296 U[-142.12,-125.26] du=-14.0um dv=+32.3um ok",
+  "[14:06:48] step 38 seq=38 X=147.06 Y=-2.02 rows=1296 U[-146.12,-129.26] du=-22.1um dv=+37.3um ok",
+  "[14:06:50] step 39 seq=39 X=151.06 Y=-2.01 rows=1296 U[-150.12,-133.26] du=-5.1um dv=+28.3um ok",
+  "[14:06:51] step 40 seq=40 X=155.05 Y=-2.02 rows=1296 U[-154.11,-137.25] du=-3.7um dv=+33.0um ok"
+ ]
+}

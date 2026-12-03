@@ -2,7 +2,47 @@ import pysoem
 import time
 import struct
 import sys
+import time
+def sdo_write_retry(slave, index, subindex, data, retries=10, delay=0.2):
+    last_error = None
 
+    for attempt in range(1, retries + 1):
+        try:
+            slave.sdo_write(index, subindex, data)
+            return
+
+        except Exception as e:
+            last_error = e
+            print(
+                f"SDO write 0x{index:04X}:{subindex} failed "
+                f"({attempt}/{retries}) -> {repr(e)}"
+            )
+            time.sleep(delay)
+
+    raise RuntimeError(
+        f"SDO write 0x{index:04X}:{subindex} failed after "
+        f"{retries} attempts: {repr(last_error)}"
+    )
+    
+def sdo_read_retry(slave, index, subindex=0, retries=10, delay=0.2):
+    last_error = None
+
+    for attempt in range(1, retries + 1):
+        try:
+            return slave.sdo_read(index, subindex)
+
+        except Exception as e:
+            last_error = e
+            print(
+                f"SDO read 0x{index:04X}:{subindex} failed "
+                f"({attempt}/{retries}) -> {repr(e)}"
+            )
+            time.sleep(delay)
+
+    raise RuntimeError(
+        f"SDO read 0x{index:04X}:{subindex} failed after "
+        f"{retries} attempts: {repr(last_error)}"
+    )
 
 # ============================================================
 # USER SETTINGS
@@ -10,7 +50,7 @@ import sys
 
 # First run with this set to None.
 # The program will print all network adapters.
-ADAPTER_NAME = r"\Device\NPF_{6E3791D7-01FB-4DBB-A2A3-528EC9DB113F}"
+ADAPTER_NAME = r"eth0"
 
 # Expected StepperOnline A6 identity from your ESI
 EXPECTED_VENDOR_ID = 0x00400000
@@ -66,58 +106,34 @@ ERROR_CODE = 0x603F
 # SDO HELPERS
 # ============================================================
 
-def write_u8(slave, index, value):
-    slave.sdo_write(
-        index,
-        0,
-        struct.pack("<B", value)
-    )
+def write_u16(slave, index, value):
+    sdo_write_retry(slave, index, 0, struct.pack("<H", value))
 
 
 def write_i8(slave, index, value):
-    slave.sdo_write(
-        index,
-        0,
-        struct.pack("<b", value)
-    )
-
-
-def write_u16(slave, index, value):
-    slave.sdo_write(
-        index,
-        0,
-        struct.pack("<H", value)
-    )
+    sdo_write_retry(slave, index, 0, struct.pack("<b", value))
 
 
 def write_i32(slave, index, value):
-    slave.sdo_write(
-        index,
-        0,
-        struct.pack("<i", value)
-    )
+    sdo_write_retry(slave, index, 0, struct.pack("<i", value))
 
 
 def write_u32(slave, index, value):
-    slave.sdo_write(
-        index,
-        0,
-        struct.pack("<I", value)
-    )
+    sdo_write_retry(slave, index, 0, struct.pack("<I", value))
 
 
 def read_u16(slave, index):
-    data = slave.sdo_read(index, 0)
+    data = sdo_read_retry(slave, index, 0)
     return struct.unpack("<H", data[:2])[0]
 
 
 def read_i8(slave, index):
-    data = slave.sdo_read(index, 0)
+    data = sdo_read_retry(slave, index, 0)
     return struct.unpack("<b", data[:1])[0]
 
 
 def read_i32(slave, index):
-    data = slave.sdo_read(index, 0)
+    data = sdo_read_retry(slave, index, 0)
     return struct.unpack("<i", data[:4])[0]
 
 
@@ -385,7 +401,8 @@ def main():
         print("\nScanning EtherCAT network...")
 
         slave_count = master.config_init()
-
+        master.sdo_read_timeout = 2_000_000
+        master.sdo_write_timeout = 2_000_000
         if slave_count <= 0:
             raise RuntimeError(
                 "No EtherCAT slaves found. "
