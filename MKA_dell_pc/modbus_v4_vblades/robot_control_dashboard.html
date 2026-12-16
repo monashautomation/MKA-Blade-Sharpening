@@ -1577,6 +1577,33 @@
         .scan-phase.p-ready,.scan-phase.p-grinding{color:hsl(142 74% 56%);border-color:hsl(142 76% 36%)}
         .scan-phase.p-complete,.scan-phase.p-finished{color:hsl(217 91% 75%);border-color:hsl(217 91% 50%)}
         .scan-phase.p-failed,.scan-phase.p-aborted,.scan-phase.p-stopped{color:hsl(0 84% 65%);border-color:hsl(0 84% 45%)}
+        .scan-phase.p-review{color:hsl(38 92% 65%);border-color:hsl(38 92% 45%);animation:vsPulse 1.6s ease-in-out infinite}
+        @keyframes vsPulse{50%{border-color:hsl(38 92% 70%)}}
+        .vs-chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:10px;max-height:150px;overflow-y:auto}
+        .vs-chip{font-family:'JetBrains Mono',monospace;font-size:10px;line-height:1;padding:5px 6px;min-width:40px;border-radius:6px;
+                 border:1px solid var(--border);background:transparent;color:var(--muted-foreground);cursor:pointer;text-transform:none;letter-spacing:0}
+        .vs-chip.on{background:hsl(142 70% 40%/.22);border-color:hsl(142 70% 45%);color:hsl(142 74% 72%)}
+        .vs-chip.on.heavy{background:hsl(38 92% 50%/.18);border-color:hsl(38 92% 50%);color:hsl(38 92% 72%)}
+        .vs-chip.hover{outline:2px solid hsl(0 0% 85%)}
+        .vs-chip.done{opacity:.45}
+        .vs-chip.na{text-decoration:line-through;opacity:.35}
+        .vs-chip:disabled{cursor:default}
+        .vs-review{margin-top:10px;padding:10px 12px;border:1px solid hsl(38 92% 45%);border-radius:8px;background:hsl(38 92% 50%/.08);
+                   font-size:12px;color:hsl(38 92% 75%)}
+        .vs-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
+        .vs-row .btn{width:auto;padding:6px 12px;font-size:11px}
+        .pass-card{border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin-bottom:8px;background:hsl(240 10% 7%)}
+        .pass-card.finish{border-color:hsl(190 70% 40%)}
+        .pass-head{display:flex;align-items:center;gap:8px;font-size:11px;margin-bottom:6px}
+        .pass-head b{font-family:'JetBrains Mono',monospace;color:hsl(190 90% 70%)}
+        .pass-head .pass-tag{font-size:9px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted-foreground)}
+        .pass-head .pass-del{margin-left:auto;width:auto;padding:2px 8px;font-size:11px;background:transparent;border:1px solid var(--border);color:var(--muted-foreground);border-radius:6px;cursor:pointer}
+        .pass-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+        .pass-grid.two{grid-template-columns:1fr 1fr}
+        .pass-grid label{font-size:9px;color:var(--muted-foreground);text-transform:uppercase;letter-spacing:.04em;display:flex;flex-direction:column;gap:3px}
+        .pass-grid .form-input{padding:5px 7px;font-size:12px}
+        .pass-info{margin-top:10px;padding:8px 12px;border:1px solid hsl(190 70% 35%);border-radius:8px;background:hsl(190 80% 40%/.08);
+                   font-size:11px;color:hsl(190 80% 78%);line-height:1.6}
         .scan-canvas-wrap{position:relative;background:var(--background);border:1px solid var(--border);border-radius:10px;padding:6px}
         .scan-canvas-wrap canvas{display:block;width:100%}
         .scan-legend{display:flex;flex-wrap:wrap;gap:14px;font-size:10px;color:var(--muted-foreground);margin:8px 2px 0}
@@ -1883,6 +1910,7 @@
                             </div>
                             <label class="scan-check"><input type="checkbox" id="scanValleyOffsets" checked> Correct uneven valley spacing</label>
                             <div class="form-group" id="scanOffsetRow"><label class="form-label">Ignore shifts under (mm)</label><input type="number" step="0.005" min="0.005" max="0.5" id="scanOffsetMin" class="form-input" value="0.03"></div>
+                            <label class="scan-check" title="After each scan the robot waits while you choose which valleys to cut"><input type="checkbox" id="scanReview"> Review the plan before grinding (pick the valleys to cut)</label>
                             <div class="form-row">
                                 <div class="form-group"><label class="form-label">Step (mm)</label><input type="number" step="0.5" min="0" id="scanStep" class="form-input" value="0"></div>
                                 <div class="form-group"><label class="form-label">Length (mm)</label><input type="number" step="1" min="0" id="scanLength" class="form-input" value="0"></div>
@@ -1939,6 +1967,27 @@
                         </div>
 
                         <div class="scan-box">
+                            <div class="scan-sub">Multiple passes → REG 194-195</div>
+                            <label class="scan-check"><input type="checkbox" id="passEnable" onchange="passUi()"> Grind each blade in several passes</label>
+                            <div id="passBody" style="display:none">
+                                <div id="passRows"></div>
+                                <div class="vs-row" style="margin:0 0 10px">
+                                    <button class="btn btn-info" id="passAddBtn" onclick="passAdd()">+ ADD PASS</button>
+                                    <span id="passTotal" style="font-size:11px;color:var(--muted-foreground)"></span>
+                                </div>
+                            </div>
+                            <button class="btn btn-primary" style="width:100%" onclick="savePasses()" id="passSaveBtn" disabled>SAVE PASSES</button>
+                            <div style="font-size:10px;color:var(--muted-foreground);margin-top:8px;line-height:1.5">
+                                Each pass goes down the whole blade, cutting every valley by at most its <b>depth of cut</b>,
+                                with its own cut mode and speeds. The robot rescans the blade before every pass after the first,
+                                so each pass starts from what was really removed. The <b>last pass always finishes at the target
+                                depth</b>; earlier passes leave it its depth of cut. If a valley needs more than all the passes add
+                                up to, the first pass that cuts runs again. Applies from the next blade. When this is off, the
+                                Cutting motion settings above are used for one pass.
+                            </div>
+                        </div>
+
+                        <div class="scan-box">
                             <div class="scan-sub">Camera calibration — grinder <span id="calGrinderId">?</span></div>
                             <div class="form-row">
                                 <div class="form-group"><label class="form-label">px / mm</label><input type="number" step="0.001" id="calPpm" class="form-input"></div>
@@ -1948,6 +1997,7 @@
                             <button class="btn btn-info" style="width:100%" onclick="saveCalibration()" id="calSaveBtn" disabled>SAVE CALIBRATION</button>
                             <div style="font-size:10px;color:var(--muted-foreground);margin-top:8px;line-height:1.5">
                                 Angle = atan2(dx, dy) of a feature tracked during a robot <b>+X</b> jog, on the rotated backend frame.
+                                Or put the 5-hole target plate in view and press <b>🎯 CALIBRATE ANGLE</b> above the camera feed.
                                 Your calibration program can also overwrite <span style="font-family:'JetBrains Mono',monospace">camera_calibration.json</span>; it is re-read automatically.
                             </div>
                         </div>
@@ -1991,6 +2041,8 @@
                             <span><b style="background:hsl(142 70% 50%)"></b>valley floor</span>
                             <span><b style="background:hsl(38 92% 55%)"></b>heavy removal</span>
                             <span><b style="background:hsl(0 84% 60%)"></b>damaged tooth</span>
+                            <span><b style="background:hsl(0 0% 45%)"></b>skipped</span>
+                            <span><b style="background:hsl(190 90% 55%)"></b>this pass's cut</span>
                             <span><b style="background:#fff"></b>ground</span>
                             <span><i style="background:hsl(55 100% 60%);width:3px;height:10px"></i>spacing-corrected</span>
                         </div>
@@ -2005,6 +2057,31 @@
                             <div class="insp-stat"><div class="insp-stat-label">Removal max / mean</div><div class="insp-stat-val" id="stRemoval" style="font-size:16px;color:hsl(38 92% 65%)">—</div><div class="insp-stat-unit" id="stTarget">mm</div></div>
                         </div>
                         <div class="scan-warn" id="scanWarnings"></div>
+                        <div class="pass-info" id="scanPassInfo" style="display:none"></div>
+                        <div class="scan-box" id="valleySelBox" style="display:none;margin-top:10px">
+                            <div class="scan-sub" style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                                <span>Valleys to grind</span><span id="vsCount" style="font-family:'JetBrains Mono',monospace;font-size:11px">—</span>
+                            </div>
+                            <div class="vs-review" id="vsReviewBar" style="display:none">
+                                <b>Plan held for review — the robot is waiting.</b> Pick the valleys to cut, then:
+                                <div class="vs-row">
+                                    <button class="btn btn-success" id="vsGoBtn" onclick="reviewPlan('grind')">▶ GRIND SELECTED</button>
+                                    <button class="btn btn-danger" id="vsCancelBtn" onclick="reviewPlan('cancel')">✕ CANCEL — RETURN BLADE</button>
+                                </div>
+                            </div>
+                            <div class="vs-row">
+                                <button class="btn btn-info" id="vsAllBtn" onclick="selectValleys('all')">ALL</button>
+                                <button class="btn btn-info" id="vsNoneBtn" onclick="selectValleys('none')">NONE</button>
+                                <button class="btn btn-info" id="vsNeedBtn" onclick="selectValleys('need')">ONLY NEEDING ≥</button>
+                                <input type="number" step="0.01" min="0" id="vsNeedMm" class="form-input" value="0.05" style="width:80px;padding:5px 8px"> <span style="font-size:11px;color:var(--muted-foreground)">mm removal</span>
+                            </div>
+                            <div class="vs-chips" id="vsChips"></div>
+                            <div style="font-size:10px;color:var(--muted-foreground);margin-top:8px;line-height:1.5">
+                                Click a valley here, or on either plot, to cut it or skip it. Skipped valleys are not touched.
+                                Green = cut, amber = cut with heavy removal, grey = skipped, struck out = cannot be ground,
+                                faded = already ground / passed (locked). Changes during grinding apply from the next valley.
+                            </div>
+                        </div>
                         <div class="control-panel">
                             <button class="btn btn-info" onclick="refitScan()" id="scanRefitBtn" disabled title="Re-stitch the last scan with the current calibration, pitch and depth">↻ RE-FIT LAST SCAN</button>
                             <button class="btn btn-warning" onclick="clearScanPlan()" id="scanClearBtn" disabled>✕ CLEAR PLAN</button>
@@ -2020,7 +2097,12 @@
 
             <!-- Camera Panel -->
             <div class="panel camera-panel">
-                <div class="panel-title">📹 Camera Feed</div>
+                <div class="panel-title" style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                    <span>📹 Camera Feed</span>
+                    <button class="btn btn-info" id="plateCalBtn" onclick="runPlateCalibration({})" disabled
+                            title="Calibrate the camera angle from the 5-hole target plate in view (current grinder)"
+                            style="padding:4px 10px;font-size:12px;width:auto">🎯 CALIBRATE ANGLE</button>
+                </div>
                 <div id="cameraWrap" style="position:relative;background:var(--background);border-radius:8px;overflow:hidden;aspect-ratio:16/9">
                     <img id="cameraFeed" src="" alt="Camera Feed" style="width:100%;height:100%;object-fit:contain;display:none">
                     <canvas id="detectionCanvas" style="position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;display:none"></canvas>
@@ -2234,6 +2316,47 @@
     </div>
 </div>
 
+<!-- Camera angle from the target plate (blade_angle.py) -->
+<div id="plateCalOverlay" class="modal-overlay" style="display:none" onclick="if(event.target===this)closePlateCal()">
+    <div class="modal" style="max-width:640px">
+        <div class="modal-header">
+            <div class="modal-title">🎯 Camera angle from the target plate <span id="pcGrinderTag" style="color:var(--muted-foreground);font-weight:400;font-size:12px"></span></div>
+            <button class="modal-close" onclick="closePlateCal()" title="Close">✕</button>
+        </div>
+        <div class="modal-body">
+            <div id="pcStatus" style="font-size:13px;margin-bottom:10px">Measuring…</div>
+            <img id="pcOverlay" alt="" style="width:100%;max-height:300px;object-fit:contain;background:#000;border-radius:6px;display:none;margin-bottom:10px">
+            <div id="pcTable" style="font-family:'JetBrains Mono',monospace;font-size:11px;line-height:1.7"></div>
+            <div id="pcWarnings" class="scan-warnings" style="margin-top:8px"></div>
+            <div class="control-panel" style="margin-top:12px">
+                <button class="btn btn-primary" id="pcAgainBtn" onclick="runPlateCalibration({})">↻ MEASURE &amp; APPLY AGAIN</button>
+                <button class="btn btn-info" id="pcPpmBtn" onclick="runPlateCalibration({apply:false, apply_ppm:true})" disabled>ALSO SET px/mm</button>
+                <button class="btn btn-danger" id="pcUndoBtn" onclick="undoPlateCalibration()" disabled>UNDO</button>
+            </div>
+            <div class="cs-section">
+                <div class="cs-section-title">How the plate is held</div>
+                <div class="form-row">
+                    <div class="form-group"><label class="form-label">Along robot +X (along the blade) is the plate's</label>
+                        <select id="pcMount" class="form-input">
+                            <option value="+X">+X  (handle → tip)</option>
+                            <option value="-X">−X  (tip → handle)</option>
+                            <option value="+Y">+Y  (up on the drawing)</option>
+                            <option value="-Y">−Y  (down on the drawing)</option>
+                        </select></div>
+                    <div class="form-group"><label class="form-label">Fixed correction (°)</label>
+                        <input type="number" step="0.01" id="pcOffset" class="form-input" value="0"></div>
+                </div>
+                <div style="font-size:10px;color:var(--muted-foreground);line-height:1.5">
+                    The camera angle is the direction the blade moves on screen when the robot moves along the blade
+                    (+X). The plate tells it only if you say which plate axis points that way. Front or back face toward
+                    the camera does not matter — it is detected. Changing this re-measures.
+                </div>
+            </div>
+
+        </div>
+    </div>
+</div>
+
 <script>
     // Talk to whatever host served this page, so the SAME dashboard works both
     // on the machine PC (127.0.0.1) and from other devices (192.168.x.x) with
@@ -2398,7 +2521,7 @@
     const CONTROL_BTN_IDS = ['connectBtn','startBtn','grindStartBtn','stopBtn','clearEstopBtn',
         'dbLoadBtn','configBtn','detectionBtn','analyzeBtn','autoSendBtn','continuousBtn',
         'updateGrinderBtn','grinderAvgBtn','grinderManualBtn','inspToggleBtn','gridSelG1','gridSelG2',
-        'scanSaveBtn','calSaveBtn','scanRefitBtn','scanClearBtn','axSaveBtn','cutSaveBtn',
+        'plateCalBtn','scanSaveBtn','calSaveBtn','scanRefitBtn','scanClearBtn','axSaveBtn','cutSaveBtn',
         'spdUpRange','spdUp','spdDownRange','spdDown','spdSparkRange','spdSpark','cutVelRange','cutVel'];
 
     function applyControlMode(){
@@ -2684,6 +2807,95 @@
     function closeRegMap(){ document.getElementById('regMapOverlay').style.display='none'; }
     document.addEventListener('keydown',e=>{
         if(e.key==='Escape' && document.getElementById('regMapOverlay').style.display!=='none') closeRegMap();
+    });
+
+    // ══ Camera angle from the target plate (🎯) ══════════════════════════
+    // Runs blade_angle.py's detection on fresh frames of the live feed (on the PC)
+    // and writes the current grinder's camera angle. px/mm only on request.
+    let _pcUndo=null, _pcBusy=false;
+    function closePlateCal(){ document.getElementById('plateCalOverlay').style.display='none'; }
+    async function runPlateCalibration(opts){
+        if(_pcBusy) return;
+        const ov=document.getElementById('plateCalOverlay');
+        const first=ov.style.display==='none';
+        ov.style.display='flex';
+        const body=Object.assign({apply:true, apply_ppm:false}, opts||{});
+        if(first){
+            try{ const g=await (await fetch(`${API_BASE}/calibration/plate`)).json();
+                 document.getElementById('pcMount').value=g.mount||'+X';
+                 document.getElementById('pcOffset').value=g.offset_deg||0;
+                 if(!g.available){ renderPlateCal({success:false,message:`blade_angle.py could not be loaded on the PC: ${g.import_error}`}); return; }
+            }catch(e){}
+        }else{                                        // settings in the pop-up go with the request
+            body.mount=document.getElementById('pcMount').value;
+            body.offset_deg=parseFloat(document.getElementById('pcOffset').value)||0;
+        }
+        _pcBusy=true;
+        ['pcAgainBtn','pcPpmBtn','pcUndoBtn'].forEach(id=>document.getElementById(id).disabled=true);
+        document.getElementById('pcStatus').innerHTML='<span style="color:var(--muted-foreground)">Measuring the plate on the live feed…</span>';
+        let d;
+        try{
+            const r=await fetch(`${API_BASE}/calibration/plate`,{method:'POST',
+                headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+            d=await r.json();
+        }catch(e){ d={success:false,message:e.message}; }
+        _pcBusy=false;
+        document.getElementById('pcAgainBtn').disabled=false;
+        renderPlateCal(d);
+        if(d.success && d.applied && d.applied.length){
+            if(!_pcUndo || _pcUndo.grinder_id!==d.grinder_id) _pcUndo={grinder_id:d.grinder_id, ...d.old};   // undo = before the FIRST change
+            log(`🎯 ${d.message}`+(d.applied.includes('px_per_mm')?` · px/mm ${_fmt(d.old.px_per_mm,3)} → ${_fmt(d.new.px_per_mm,3)}`:''),'success');
+            _calFormGid=null; pollScan();             // refresh the calibration form
+        }else if(!d.success){
+            log(`🎯 Plate calibration: ${d.message}`,'error');
+        }else{
+            (d.warnings||[]).forEach(w=>log(`🎯 ${w}`,'warning'));
+        }
+        document.getElementById('pcUndoBtn').disabled=!_pcUndo;
+    }
+    function renderPlateCal(d){
+        document.getElementById('pcGrinderTag').textContent=d.grinder_id?`(grinder ${d.grinder_id})`:'';
+        const img=document.getElementById('pcOverlay');
+        if(d.overlay){ img.src=d.overlay; img.style.display=''; } else img.style.display='none';
+        const st=document.getElementById('pcStatus'), tb=document.getElementById('pcTable');
+        document.getElementById('pcWarnings').innerHTML=(d.warnings||[]).map(w=>`<div>⚠ ${w}</div>`).join('');
+        if(!d.success || !d.ok){
+            st.innerHTML=`<span style="color:var(--destructive)">✗ ${d.message||'failed'}</span>`;
+            tb.innerHTML=''; document.getElementById('pcPpmBtn').disabled=true; return;
+        }
+        const applied=(d.applied||[]).includes('angle');
+        st.innerHTML=applied
+            ?`<span style="color:var(--success)">✓ Camera angle ${_fmt(d.old.angle_deg,3)}° → <b>${_fmt(d.new.angle_deg,3)}°</b> saved for grinder ${d.grinder_id}</span>`
+            :`<span>${d.message}</span>`;
+        const ppmDiff=d.new.px_per_mm?100*(d.scale_px_per_mm/d.new.px_per_mm-1):0;
+        const row=(k,v)=>`<div><span style="color:var(--muted-foreground);display:inline-block;width:150px">${k}</span>${v}</div>`;
+        tb.innerHTML=
+            row('Plate angle',`${_fmt(d.plate_angle_deg,3)}°  ± ${_fmt(d.std_deg,3)}  (${d.frames} of ${d.frames_grabbed} frames)`)+
+            row('Camera angle',`${_fmt(d.camera_angle_deg,3)}°  (plate ${d.mount} along robot +X${d.offset_deg?`, ${d.offset_deg>0?'+':''}${d.offset_deg}°`:''})`)+
+            row('Holes used',`${d.holes.length}  (${d.holes.join(', ')}) · fit ${_fmt(d.fit_err_mm,3)} mm · view ${d.mirrored?'mirrored':'normal'}`)+
+            row('Tilt',`holes ${_fmt(d.tilt_holes_deg,2)}° · pattern ${_fmt(d.tilt_pattern_deg,2)}°`)+
+            row('px/mm',`plate ${_fmt(d.scale_px_per_mm,3)} · in use ${_fmt(d.new.px_per_mm,3)}`+
+                (Math.abs(ppmDiff)>=0.05?` (plate ${ppmDiff>0?'+':''}${ppmDiff.toFixed(2)}%)`:''));
+        const pb=document.getElementById('pcPpmBtn');
+        pb.textContent=`ALSO SET px/mm (${_fmt(d.scale_px_per_mm,3)})`;
+        pb.disabled=!(d.scale_px_per_mm>0) || Math.abs(d.scale_px_per_mm-d.new.px_per_mm)<0.0005;
+    }
+    async function undoPlateCalibration(){
+        if(!_pcUndo) return;
+        try{
+            const d=await (await fetch(`${API_BASE}/scan/calibration`,{method:'POST',headers:{'Content-Type':'application/json'},
+                body:JSON.stringify(_pcUndo)})).json();
+            log(d.success?`🎯 Calibration restored — ${d.message}`:`Undo: ${d.message}`,d.success?'success':'error');
+            if(d.success){ document.getElementById('pcStatus').innerHTML=`<span>↶ Restored: ${d.message}</span>`; _pcUndo=null;
+                           document.getElementById('pcUndoBtn').disabled=true; }
+        }catch(e){ log(`Undo error: ${e.message}`,'error'); }
+        _calFormGid=null; pollScan();
+    }
+    document.addEventListener('change',e=>{
+        if(e.target && (e.target.id==='pcMount'||e.target.id==='pcOffset')) runPlateCalibration({});
+    });
+    document.addEventListener('keydown',e=>{
+        if(e.key==='Escape' && document.getElementById('plateCalOverlay').style.display!=='none') closePlateCal();
     });
 
     // ══ Camera settings modal ══════════════════════════════════════════
@@ -3862,8 +4074,12 @@
             const data = await res.json();
             if (data.pitch_mm !== undefined) {
                 const inp = document.getElementById('pitchMm');
-                if (inp) inp.value = data.pitch_mm;
+                if (inp && document.activeElement !== inp) inp.value = data.pitch_mm;
                 _refreshPitchStatus(data.pitch_mm);
+            }
+            if (data.pixels_per_mm !== undefined && data.pixels_per_mm !== null) {
+                const cal = document.getElementById('calibration');
+                if (cal && document.activeElement !== cal) cal.value = data.pixels_per_mm;
             }
         } catch (_) {}
     }
@@ -3872,9 +4088,10 @@
     // Polls /api/scan/status (open to viewers), draws the whole-blade profile
     // and the per-valley depth chart from /api/scan/plan.
     let scanPollId=null, _scanPhase=null, _scanPlanCreated=undefined, _scanPlan=null;
-    let _scanStatus=null, _scanFormLoaded=false, _calFormGid=null, _scanPlanTick=0;
+    let _passFormLoaded=false, _passes=[];
+    let _scanStatus=null, _scanFormLoaded=false, _calFormGid=null, _scanPlanTick=0, _vsRev=0;
     const SCAN_STATE_NAMES={0:'IDLE',1:'SCANNING',2:'SCAN DONE',3:'GRINDING (PLAN)'};
-    const SCAN_BTN_IDS=['scanSaveBtn','calSaveBtn','scanRefitBtn','scanClearBtn','axSaveBtn','cutSaveBtn',
+    const SCAN_BTN_IDS=['plateCalBtn','passSaveBtn','passAddBtn','scanSaveBtn','calSaveBtn','scanRefitBtn','scanClearBtn','axSaveBtn','cutSaveBtn',
         'spdUpRange','spdUp','spdDownRange','spdDown','spdSparkRange','spdSpark','cutVelRange','cutVel'];
     let _cutFormLoaded=false;
     let _axFormGid=null;
@@ -3905,7 +4122,8 @@
         ['scanProfileCanvas','scanDepthCanvas'].forEach(id=>{
             const c=document.getElementById(id);
             c.addEventListener('mousemove',e=>scanHover(e,c));
-            c.addEventListener('mouseleave',()=>{_scanHoverIdx=null;drawScanPlots();});
+            c.addEventListener('mouseleave',()=>{_scanHoverIdx=null;drawScanPlots();_vsHighlight();});
+            c.addEventListener('click',e=>{ scanHover(e,c); if(_scanHoverIdx!==null) toggleValley(_scanHoverIdx); });
         });
         window.addEventListener('resize',()=>drawScanPlots());
     }
@@ -3919,7 +4137,11 @@
         _scanStatus=s;
         const phase=s.phase||'idle';
         const ph=document.getElementById('scanPhase');
-        ph.textContent=phase.toUpperCase()+(s.v_half===3?' · V LOCATE':s.v_half?` · V HALF ${s.v_half}/2`:''); ph.className='scan-phase p-'+phase;
+        const pi=s.plan&&s.plan.passes;
+        ph.textContent=phase.toUpperCase()+(s.v_half===3?' · V LOCATE':s.v_half?` · V HALF ${s.v_half}/2`:'')
+            +(pi&&['review','ready','grinding','complete'].includes(phase)?` · PASS ${pi.pass}/${pi.of}`:'');
+        ph.className='scan-phase p-'+phase;
+        renderPassInfo(s);
         if(_scanPhase!==null && phase!==_scanPhase) logScanPhase(s);
         _scanPhase=phase;
 
@@ -3949,16 +4171,18 @@
             document.getElementById('scanMinCut').value=st.min_cut_mm??0.05;
             document.getElementById('scanMaxDepth').value=st.max_depth_mm??0;
             document.getElementById('scanValleyOffsets').checked=st.valley_offsets!==false;
+            document.getElementById('scanReview').checked=!!st.review_before_grind;
             document.getElementById('scanOffsetMin').value=st.offset_min_mm??0.03;
             scanDepthModeUi();
             document.getElementById('scanStep').value=st.step_auto?0:st.step_mm;
             document.getElementById('scanLength').value=st.length_auto?0:st.length_mm;
             document.getElementById('scanPre').value=st.pre_auto?0:st.pre_mm;
             if(st.v_blade){
-                document.getElementById('bladeType').value=st.v_blade.v_blade?'v':'straight';
-                if(st.v_blade.v_angle_deg) document.getElementById('vAngle').value=st.v_blade.v_angle_deg;
-                if(st.v_blade.v_len1_mm) document.getElementById('vLen1').value=st.v_blade.v_len1_mm;
-                document.getElementById('vInvert').checked=!!st.v_blade.v_invert;
+                // saved dashboard inputs (what was last typed) win over the last values sent
+                if(!_uiDraftIds.has('bladeType')) document.getElementById('bladeType').value=st.v_blade.v_blade?'v':'straight';
+                if(!_uiDraftIds.has('vAngle') && st.v_blade.v_angle_deg) document.getElementById('vAngle').value=st.v_blade.v_angle_deg;
+                if(!_uiDraftIds.has('vLen1')) document.getElementById('vLen1').value=st.v_blade.v_len1_mm||0;
+                if(!_uiDraftIds.has('vInvert')) document.getElementById('vInvert').checked=!!st.v_blade.v_invert;
                 vToggle();
             }
             _scanFormLoaded=true;
@@ -3980,6 +4204,9 @@
             document.getElementById('calFlip').checked=!!st.calibration.flip_lateral;
         }
 
+        if(st.passes!==undefined && !_passFormLoaded){
+            _passFormLoaded=true; passLoad(st.multi_pass, st.passes);
+        }
         if(st.cut_mode!==undefined){
             if(!_cutFormLoaded){
                 document.getElementById('cutMode').value=st.cut_mode;
@@ -4004,8 +4231,10 @@
         renderScanStats(s);
         const created=s.plan?s.plan.created:null;
         _scanPlanTick++;
-        if(created!==_scanPlanCreated || (phase==='grinding' && _scanPlanTick%2===0)){
-            _scanPlanCreated=created; loadScanPlan();
+        renderValleySel();
+        const selRev=s.plan&&s.plan.selection?s.plan.selection.rev:0;    // someone changed the valley selection
+        if(created!==_scanPlanCreated || selRev!==_vsRev || (phase==='grinding' && _scanPlanTick%2===0)){
+            _scanPlanCreated=created; _vsRev=selRev; loadScanPlan();
         }
         if(scanLiveMode()){
             const k=`${s.frames}|${s.phase}|${created}`;
@@ -4026,6 +4255,7 @@
             (s.warnings||[]).forEach(w=>log(`🧭 ${w}`,'warning'));
             if(s.crosscheck&&s.crosscheck.message) log(`🧭 ${s.crosscheck.message}`,s.crosscheck.ok===false?'warning':'info');
         }
+        else if(ph==='review') log('🧭 Plan held for review — pick the valleys to grind, then press GRIND SELECTED','warning');
         else if(ph==='grinding') log('🧭 Robot is grinding from the whole-blade plan','success');
         else if(ph==='complete') log(`🧭 ${s.message}`,'success');
         else if(ph==='failed') log(`🧭 Scan failed: ${s.message}`,'error');
@@ -4070,6 +4300,174 @@
         box.innerHTML=lines.join('');
     }
 
+    // ── Multiple passes ─────────────────────────────────────────────────────
+    const PASS_KEYS=['cut_mm','cut_mode','sweep_up_vel_mm_s','sweep_down_vel_mm_s','spark_vel_mm_s',
+                     'plunge_vel_mm_s','plunge_dwell_s','plunge_z_mm'];
+    const PASS_MAX=6;
+    function passLoad(enabled, list){
+        _passes=(list||[]).map(c=>Object.assign({},c));
+        if(_passes.length<2) _passes=[{cut_mm:0.30,cut_mode:'sweep',sweep_up_vel_mm_s:3,sweep_down_vel_mm_s:5,spark_vel_mm_s:10,
+                                        plunge_vel_mm_s:0.5,plunge_dwell_s:1,plunge_z_mm:0},
+                                       {cut_mm:0.05,cut_mode:'sweep',sweep_up_vel_mm_s:2,sweep_down_vel_mm_s:3,spark_vel_mm_s:5,
+                                        plunge_vel_mm_s:0.3,plunge_dwell_s:1.5,plunge_z_mm:0}];
+        document.getElementById('passEnable').checked=!!enabled;
+        renderPasses(); passUi();
+    }
+    function passUi(){
+        document.getElementById('passBody').style.display=document.getElementById('passEnable').checked?'':'none';
+    }
+    function _pf(v,dp){ return (v===undefined||v===null||v==='')?'':(+v).toFixed(dp); }
+    function renderPasses(){
+        const n=_passes.length;
+        document.getElementById('passRows').innerHTML=_passes.map((c,k)=>{
+            const last=k===n-1, sw=c.cut_mode!=='direct';
+            return `<div class="pass-card${last?' finish':''}" data-k="${k}">
+              <div class="pass-head"><b>Pass ${k+1}</b><span class="pass-tag">${last?'finish → target':'rough'}</span>
+                ${n>2?`<button class="pass-del" title="Remove this pass" onclick="passDel(${k})">✕</button>`:''}</div>
+              <div class="pass-grid two">
+                <label>Cut depth (mm)<input type="number" step="0.01" min="0.01" max="2" class="form-input" data-f="cut_mm" value="${_pf(c.cut_mm,2)}"></label>
+                <label>Cut mode<select class="form-input" data-f="cut_mode" onchange="passField(this);renderPasses()">
+                  <option value="sweep"${sw?' selected':''}>Up &amp; down</option>
+                  <option value="direct"${sw?'':' selected'}>Direct in</option></select></label>
+              </div>
+              <div class="pass-grid" style="margin-top:6px">${sw
+                ?`<label>Up (mm/s)<input type="number" step="0.1" min="0.2" max="50" class="form-input" data-f="sweep_up_vel_mm_s" value="${_pf(c.sweep_up_vel_mm_s,1)}"></label>
+                  <label>Down (mm/s)<input type="number" step="0.1" min="0.2" max="50" class="form-input" data-f="sweep_down_vel_mm_s" value="${_pf(c.sweep_down_vel_mm_s,1)}"></label>
+                  <label>Spark-out (mm/s)<input type="number" step="0.1" min="0.2" max="50" class="form-input" data-f="spark_vel_mm_s" value="${_pf(c.spark_vel_mm_s,1)}"></label>`
+                :`<label>Feed (mm/s)<input type="number" step="0.05" min="0.05" max="10" class="form-input" data-f="plunge_vel_mm_s" value="${_pf(c.plunge_vel_mm_s,2)}"></label>
+                  <label>Dwell (s)<input type="number" step="0.1" min="0" max="10" class="form-input" data-f="plunge_dwell_s" value="${_pf(c.plunge_dwell_s,1)}"></label>
+                  <label>Height (mm)<input type="number" step="0.1" min="-5" max="5" class="form-input" data-f="plunge_z_mm" value="${_pf(c.plunge_z_mm,1)}"></label>`}
+              </div></div>`;
+        }).join('');
+        document.querySelectorAll('#passRows input[data-f]').forEach(el=>el.addEventListener('input',()=>passField(el)));
+        passTotal();
+    }
+    function passField(el){
+        const k=+el.closest('.pass-card').dataset.k, f=el.dataset.f;
+        _passes[k][f]=f==='cut_mode'?el.value:parseFloat(el.value);
+        passTotal();
+    }
+    function passTotal(){
+        const t=_passes.reduce((a,c)=>a+(+c.cut_mm||0),0);
+        document.getElementById('passTotal').textContent=
+            `${_passes.length} passes · ${t.toFixed(2)} mm in total`+(_passes.length>=PASS_MAX?' · max reached':'');
+    }
+    function passAdd(){
+        if(_passes.length>=PASS_MAX) return;
+        _passes.splice(_passes.length-1,0,Object.assign({},_passes[0]));   // a rough pass, before the finish pass
+        renderPasses();
+    }
+    function passDel(k){
+        if(_passes.length<=2) return;
+        _passes.splice(k,1); renderPasses();
+    }
+    async function savePasses(){
+        const enabled=document.getElementById('passEnable').checked;
+        const body={enabled, passes:_passes.map(c=>Object.fromEntries(PASS_KEYS.map(k=>[k,c[k]])))};
+        try{
+            const r=await fetch(`${API_BASE}/cut/passes`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+            const d=await r.json();
+            if(d.success){ log(`🔁 ${d.message}`,'success'); passLoad(d.enabled,d.passes); }
+            else log(`Passes: ${d.message}`,'error');
+        }catch(e){ log(`Passes error: ${e.message}`,'error'); }
+    }
+    function renderPassInfo(s){
+        const el=document.getElementById('scanPassInfo'), pi=s.plan&&s.plan.passes;
+        if(!pi||!['review','ready','grinding','complete','finished'].includes(s.phase)){ el.style.display='none'; return; }
+        el.style.display='';
+        const mode=pi.mode==='direct'?'direct in':'up & down';
+        const hist=(pi.history||[]).map(h=>`pass ${h.pass} (${h.valleys} valleys, ≤${(+h.cut_max_mm).toFixed(2)} mm, ${h.t})`).join(' · ');
+        const sel=s.plan.selection||{};
+        el.innerHTML=`<b>Pass ${pi.pass} of ${pi.of}</b> (scan ${pi.scan}) · depth of cut ${(+pi.cut_mm).toFixed(2)} mm · ${mode}`
+            +`<br>${sel.this_pass??pi.valleys} valleys in this pass, up to ${(+pi.cut_max_mm).toFixed(2)} mm each · `
+            +`final target ${(+pi.final_target_mm).toFixed(2)} mm`
+            +(pi.of>pi.pass||pi.repeat_next?`<br>Next: ${pi.repeat_next?`pass ${pi.pass} again (a valley still needs `
+                +`${(+pi.remaining_mm).toFixed(2)} mm, the later passes remove ${(+pi.reserve_mm).toFixed(2)} mm)`
+                :`rescan, then pass ${pi.pass+1}`}`:'<br>Last pass — the blade is finished after it')
+            +(hist?`<br><span style="color:var(--muted-foreground)">Done: ${hist}</span>`:'');
+    }
+
+    // ── Valley selection: which valleys of the plan to cut ─────────────────
+    let _vsSig='', _vsBusy=false;
+    function _vsEditable(){
+        const ph=(_scanStatus&&_scanStatus.phase)||'';
+        return isController && ['ready','review','grinding'].includes(ph);
+    }
+    function renderValleySel(force){
+        const p=_scanPlan, box=document.getElementById('valleySelBox');
+        if(!box) return;
+        if(!p||!p.ok||p.locate||!p.valleys||!p.valleys.length){ box.style.display='none'; _vsSig=''; return; }
+        const ph=(_scanStatus&&_scanStatus.phase)||'', ed=_vsEditable();
+        const sig=[ph,ed,p.created,p.valleys.map(v=>`${v.selected===false?0:1}${v.done?1:0}${v.passed?1:0}`).join('')].join('|');
+        if(sig===_vsSig && !force) return;
+        _vsSig=sig;
+        box.style.display='';
+        const g=p.valleys.filter(v=>v.grind), sel=g.filter(v=>v.selected!==false);
+        document.getElementById('vsCount').textContent=`${sel.length} of ${g.length} selected`;
+        document.getElementById('vsChips').innerHTML=p.valleys.map(v=>{
+            const on=v.grind&&v.selected!==false, heavy=(v.flags||[]).includes('heavy');
+            const lock=v.done||v.passed;
+            const cls=['vs-chip', on?'on':'', on&&heavy?'heavy':'', lock?'done':'', !v.grind?'na':''].join(' ');
+            const tip=`Valley ${v.between}: depth ${_fmt(v.current_depth)} mm, removal ${_fmt(v.removal)} mm`+
+                      (!v.grind?' — cannot be ground':v.done?' — ground':v.passed?' — already passed (skipped)':on?' — will be cut':' — skipped');
+            const dis=(!ed||!v.grind||lock)?'disabled':'';
+            return `<button class="${cls}" data-i="${v.i}" title="${tip}" ${dis} onclick="toggleValley(${v.i})">${v.between}</button>`;
+        }).join('');
+        ['vsAllBtn','vsNoneBtn','vsNeedBtn','vsNeedMm'].forEach(id=>{ document.getElementById(id).disabled=!ed; });
+        const rb=document.getElementById('vsReviewBar'), go=document.getElementById('vsGoBtn');
+        rb.style.display=ph==='review'?'':'none';
+        go.textContent=`▶ GRIND SELECTED (${sel.length})`;
+        go.disabled=!isController||sel.length===0;
+        document.getElementById('vsCancelBtn').disabled=!isController;
+        _vsHighlight();
+    }
+    function _vsHighlight(){
+        document.querySelectorAll('#vsChips .vs-chip').forEach(b=>b.classList.toggle('hover',+b.dataset.i===_scanHoverIdx));
+    }
+    function _vsSelectedIds(){
+        return (_scanPlan&&_scanPlan.valleys||[]).filter(v=>v.grind&&v.selected!==false).map(v=>v.i);
+    }
+    async function _vsPost(ids){
+        if(_vsBusy) return;
+        _vsBusy=true;
+        try{
+            const d=await (await fetch(`${API_BASE}/scan/selection`,{method:'POST',headers:{'Content-Type':'application/json'},
+                body:JSON.stringify({selected:ids})})).json();
+            log(d.success?`☑ ${d.message}`:`Valley selection: ${d.message}`, d.success?'info':'error');
+        }catch(e){ log(`Valley selection error: ${e.message}`,'error'); }
+        _vsBusy=false;
+        await loadScanPlan();
+    }
+    function toggleValley(i){
+        if(!_vsEditable()||!_scanPlan) return;
+        const v=_scanPlan.valleys.find(x=>x.i===i);
+        if(!v||!v.grind||v.done||v.passed) return;
+        const ids=new Set(_vsSelectedIds());
+        ids.has(i)?ids.delete(i):ids.add(i);
+        _vsPost([...ids]);
+    }
+    function selectValleys(mode){
+        if(!_vsEditable()||!_scanPlan) return;
+        const vs=_scanPlan.valleys.filter(v=>v.grind);
+        let ids=[];
+        if(mode==='all') ids=vs.map(v=>v.i);
+        // passed valleys are locked by the PC whatever we send
+        else if(mode==='need'){
+            const min=parseFloat(document.getElementById('vsNeedMm').value)||0;
+            ids=vs.filter(v=>v.removal!==null&&v.removal!==undefined&&v.removal>=min).map(v=>v.i);
+        }
+        _vsPost(ids);
+    }
+    async function reviewPlan(action){
+        if(action==='cancel' && !confirm('Cancel this blade? The robot returns it without grinding.')) return;
+        try{
+            const d=await (await fetch(`${API_BASE}/scan/review`,{method:'POST',headers:{'Content-Type':'application/json'},
+                body:JSON.stringify({action})})).json();
+            log(d.success?`🧭 ${d.message}`:`Review: ${d.message}`, d.success?(action==='grind'?'success':'warning'):'error');
+        }catch(e){ log(`Review error: ${e.message}`,'error'); }
+        pollScan();
+    }
+
     async function loadScanPlan(){
         try{
             const d=await (await fetch(`${API_BASE}/scan/plan`)).json();
@@ -4078,6 +4476,7 @@
             document.getElementById('scanPlanTime').textContent=t?`scanned ${t}`:'';
         }catch(e){ _scanPlan=null; }
         drawScanPlots();
+        renderValleySel();
     }
 
     function _prepCanvas(c){
@@ -4090,7 +4489,7 @@
     let _scanGeom=null, _scanHoverIdx=null;
 
     function _valleyColor(v){
-        if(!v.grind) return 'hsl(0 0% 45%)';
+        if(!v.grind || v.selected===false) return 'hsl(0 0% 45%)';
         if((v.flags||[]).includes('heavy')) return 'hsl(38 92% 55%)';
         if((v.flags||[]).includes('over-deep')) return 'hsl(217 91% 65%)';
         return 'hsl(142 70% 50%)';
@@ -4188,7 +4587,7 @@
         c.restore();
 
         // depth chart (same U axis)
-        const d=B.ctx, dmax=Math.max(...vals.filter(v=>v.current_depth!==null).map(v=>v.current_depth), tgt||0)*1.15||1;
+        const d=B.ctx, dmax=Math.max(...vals.filter(v=>v.current_depth!==null).map(v=>Math.max(v.current_depth,v.pass_target||0)), tgt||0)*1.15||1;
         const YB=v=>pad.t+(dmax-v)/dmax*(B.h-pad.t-pad.b);
         const bw=Math.max(1.5,(X(u0+P)-X(u0))*0.55);
         d.strokeStyle='hsl(0 0% 18%)'; d.fillStyle='hsl(0 0% 55%)'; d.font='10px "JetBrains Mono",monospace';
@@ -4199,6 +4598,11 @@
             d.fillRect(x-bw/2,YB(v.current_depth),bw,YB(0)-YB(v.current_depth));
             if(v.done){ d.fillStyle='#fff'; d.fillRect(x-bw/2,YB(v.current_depth)-2,bw,2); }
             d.globalAlpha=1;
+            if(p.passes && v.pass_on && v.selected!==false && v.pass_target!==null && v.pass_target!==undefined){
+                d.fillStyle='hsl(190 90% 55%)'; d.globalAlpha=v.done?0.35:0.8;      // what this pass removes
+                d.fillRect(x-bw/2,YB(v.pass_target),bw,Math.max(1.5,YB(v.current_depth)-YB(v.pass_target)));
+                d.globalAlpha=1;
+            }
         });
         if(tgt!==null&&tgt!==undefined){ d.strokeStyle='hsl(300 80% 65%)'; d.setLineDash([6,4]); d.lineWidth=1.5;
             d.beginPath(); d.moveTo(pad.l,YB(tgt)); d.lineTo(B.w-pad.r,YB(tgt)); d.stroke(); d.setLineDash([]);
@@ -4293,7 +4697,13 @@
             :` · looks ${(v.offset.merged_shift_mm*1000).toFixed(0)} µm off pitch but not corrected (${v.offset.result})`):'';
         document.getElementById('scanReadout').textContent=
             `Valley ${v.between} · depth now ${_fmt(v.current_depth)} mm → target ${_fmt(_scanPlan.target_depth_mm,2)} · `+
-            `removal ${_fmt(v.removal)} mm${fl}${off}${v.done?' · ground ✓':''}`;
+            `removal ${_fmt(v.removal)} mm${fl}${off}${v.done?' · ground ✓':''}`+
+            (_scanPlan.passes&&v.grind&&v.selected!==false
+                ?(v.pass_on?` · pass ${_scanPlan.passes.pass}: → ${_fmt(v.pass_target,2)} mm (cut ${_fmt(v.pass_cut,3)})`
+                           :` · nothing to cut in pass ${_scanPlan.passes.pass}`):'')+
+            (!v.grind?' · cannot be ground':v.selected===false?' · SKIPPED'+(_vsEditable()?' (click to cut it)':'')
+                                                              :(_vsEditable()?' · click to skip it':''));
+        _vsHighlight();
         drawScanPlots();
     }
 
@@ -4415,6 +4825,7 @@
                     min_cut_mm:parseFloat(document.getElementById('scanMinCut').value)||0,
                     max_depth_mm:parseFloat(document.getElementById('scanMaxDepth').value)||0,
                     valley_offsets:document.getElementById('scanValleyOffsets').checked,
+                    review_before_grind:document.getElementById('scanReview').checked,
                     offset_min_mm:parseFloat(document.getElementById('scanOffsetMin').value)||0.03,
                     step_mm:num('scanStep'), length_mm:num('scanLength'), pre_mm:num('scanPre')};
         try{
@@ -4480,6 +4891,60 @@
         _scanPlanCreated=undefined; pollScan();
     }
 
+    // ── Dashboard inputs survive a page refresh (saved on the PC) ──────────
+    // Fields with no other source on the PC are saved there (dashboard_inputs.json)
+    // whenever they change on the CONTROLLING device, including values filled in by
+    // buttons (G1/G2, blade lookup). On load every device gets them back; viewers
+    // keep mirroring them. Settings the PC already holds (scan, cutting, calibration,
+    // axis map, pitch, px/mm) are not in this list — they are read from the PC itself.
+    const UI_PERSIST_IDS=['robotIP','robotPort','unitID','dbBladeID','bayID','grinderID','angle','depth',
+        'length','configVersion','bladeType','vAngle','vLen1','vInvert','updateInterval',
+        'detectionX','detectionY','detectionStatus',
+        'dbDepth1','dbDepth2','dbThickness','dbTipAngle','dbReachAngle','dbDepthOfCut'];
+    const _uiPersistSet=new Set(UI_PERSIST_IDS);
+    let _uiSaved={}, _uiDraftIds=new Set(), _uiLoaded=false, _uiSaveTimer=null, _uiSaving=false;
+    const _uiGet=el=>el.type==='checkbox'?el.checked:el.value;
+    function _uiSet(el,v){ if(el.type==='checkbox') el.checked=!!v; else el.value=(v===null||v===undefined)?'':v; }
+    function _uiSnapshot(){
+        const o={}; UI_PERSIST_IDS.forEach(id=>{const el=document.getElementById(id); if(el) o[id]=_uiGet(el);}); return o;
+    }
+    async function uiLoadInputs(){
+        try{
+            const d=await (await fetch(`${API_BASE}/ui/inputs`)).json();
+            if(!d.success) return;
+            const vals=d.values||{};
+            let vChanged=false;
+            Object.keys(vals).forEach(id=>{
+                if(!_uiPersistSet.has(id)) return;
+                const el=document.getElementById(id); if(!el) return;
+                _uiDraftIds.add(id);
+                if(document.activeElement===el) return;            // never fight the user's typing
+                if(_uiGet(el)!==vals[id]){ _uiSet(el,vals[id]); if(['bladeType'].includes(id)) vChanged=true; }
+            });
+            Object.assign(_uiSaved, vals);
+            if(vChanged || !_uiLoaded) vToggle();
+            _uiLoaded=true;
+        }catch(e){ /* PC unreachable: keep the page values */ }
+    }
+    async function uiSaveInputs(){
+        if(!_uiLoaded || !isController || _uiSaving) return;
+        const cur=_uiSnapshot(), diff={};
+        Object.keys(cur).forEach(k=>{ if(cur[k]!==_uiSaved[k]) diff[k]=cur[k]; });
+        if(!Object.keys(diff).length) return;
+        _uiSaving=true;
+        try{
+            const d=await (await fetch(`${API_BASE}/ui/inputs`,{method:'POST',
+                headers:{'Content-Type':'application/json'},body:JSON.stringify({values:diff})})).json();
+            if(d.success){ Object.assign(_uiSaved,diff); Object.keys(diff).forEach(k=>_uiDraftIds.add(k)); }
+        }catch(e){}
+        _uiSaving=false;
+    }
+    function uiQueueSave(){ clearTimeout(_uiSaveTimer); _uiSaveTimer=setTimeout(uiSaveInputs,400); }
+    ['input','change'].forEach(ev=>document.addEventListener(ev,e=>{
+        if(e.target && _uiPersistSet.has(e.target.id)) uiQueueSave();
+    }));
+    function uiTick(){ if(isController) uiSaveInputs(); else uiLoadInputs(); }
+
     log('Dashboard loaded – waiting for connection','info');loadGrinderStatus();startInspectionPolling();startScanPolling();
 
     // ── One-controller/many-viewers init ───────────────────────────────
@@ -4489,8 +4954,11 @@
     // we re-adopt the live feed instead of showing it as off.
     (async ()=>{
         await initControl();          // sets isController / viewer, auto-takes if free
+        await uiLoadInputs();         // last values typed on the controlling device (shared)
         await syncStateFromBackend(); // reflect real robot + camera state for our role
+        loadPitchFromBackend();       // pitch + px/mm: the PC holds the real values
         setInterval(refreshControlStatus, 4000);   // keep the indicator fresh for viewers
+        setInterval(uiTick, 2000);    // controller: save changes made by buttons too; viewers: mirror
     })();
 </script>
 </body>

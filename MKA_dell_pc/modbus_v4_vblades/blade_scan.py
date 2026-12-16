@@ -1236,6 +1236,7 @@ def fit_plan(U, V, pitch_mm, target_depth_mm, frames=None, valley_offsets=None,
     for i, vl in enumerate(valleys):
         vl['i'] = i
         vl['between'] = f"{vl['k'] - k_first + 1}-{vl['k'] - k_first + 2}"
+        vl['selected'] = bool(vl.get('grind'))      # operator can untick it (valley selection)
     msg = f'{len(good)} valleys planned over {len(teeth)} teeth'
     if v_info:
         msg = (f"V half {v_info['half']}: {msg} (V point "
@@ -1477,6 +1478,8 @@ def next_move(plan, calib, grinder_px, pos_xy, first=False):
     """
     if not plan or not plan.get('ok'):
         return {'error': 'no valid plan'}
+    if plan.get('locate'):
+        return {'error': 'a V-locate result is not a grinding plan'}
     Xr, Yr = float(pos_xy[0]), float(pos_xy[1])
     Ga, Gb = calib.img_to_cam(grinder_px[0], grinder_px[1])
     Ga, Gb = float(Ga), float(Gb)
@@ -1485,28 +1488,102 @@ def next_move(plan, calib, grinder_px, pos_xy, first=False):
     min_adv = PLAN_MIN_ADVANCE_FRAC * P
     ahead = []
     for vl in plan['valleys']:
-        if not vl.get('grind'):
+        if not in_pass(vl, plan):
             continue
         xt = Ga - vl['u']
         if xt >= Xr + min_adv:
             ahead.append((xt, vl))
-    total = sum(1 for vl in plan['valleys'] if vl.get('grind'))
+    total = sum(1 for vl in plan['valleys'] if in_pass(vl, plan))
     if not ahead:
         return {'done': True, 'total': total}
     xt, vl = min(ahead, key=lambda a: a[0])
     x_mm = xt - Xr
     y_mm = Gb - float(tip(vl['u'])) - Yr
     lim = PLAN_MAX_FIRST_MOVE_MM if first else PLAN_MAX_STEP_FRAC * P
+    # valleys passed over on the way (not selected / not grindable) make this move
+    # legitimately longer: one pitch more per valley skipped
+    skipped = sum(1 for o in plan['valleys'] if not in_pass(o, plan) and Xr + min_adv <= Ga - o['u'] < xt)
+    lim += skipped * P
     if not (0.0 < x_mm <= lim):
         return {'error': f'along-blade move {x_mm:.2f} mm outside (0, {lim:.2f}] — '
                          f'robot position and plan disagree'}
     if not (0.0 < y_mm < PLAN_MAX_LATERAL_MM):
         return {'error': f'lateral move {y_mm:.2f} mm outside (0, {PLAN_MAX_LATERAL_MM}) — '
                          f'check grinder tip / calibration'}
-    return {'x_mm': x_mm, 'y_mm': y_mm, 'depth_mm': vl['current_depth'],
+    return {'skipped_between': skipped, 'x_mm': x_mm, 'y_mm': y_mm, 'depth_mm': vl['current_depth'],
+            'target_mm': vl.get('pass_target') if plan.get('passes') else None,
             'removal_mm': vl.get('removal'), 'valley': vl, 'index': vl['i'],
             'done_count': total - len(ahead), 'total': total, 'remaining': len(ahead),
             'grinder_cam': (Ga, Gb)}
+
+
+def is_selected(vl):
+    """A valley is cut when it can be ground AND the operator has it selected."""
+    return bool(vl.get('grind')) and bool(vl.get('selected', True))
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# MULTIPLE PASSES — the blade is ground several times, each pass removing at most
+# its own depth of cut, with a rescan before every pass after the first.
+# ══════════════════════════════════════════════════════════════════════════════
+PASS_MIN_CUT_MM = 0.03     # rough pass: a valley needing less than this is left for the later passes
+                           # (scan noise is ~0.02 mm: smaller cuts are not worth a trip down the blade)
+PASS_MIN_FINISH_MM = 0.01  # last pass: every valley needing at least this is finished (REG 131 = 0.01 mm steps)
+PASS_REPEAT_TOL_MM = 0.03  # repeat a pass only when the later passes would fall short by more than this
+PASS_MAX_REPEATS = 8       # times one pass may repeat when a valley needs more than the passes add up to
+
+
+def in_pass(vl, plan):
+    """Cut in THIS pass: selected, grindable and, on a multi-pass plan, with
+    something left to remove in this pass."""
+    if not is_selected(vl):
+        return False
+    if not plan.get('passes'):
+        return True
+    return bool(vl.get('pass_on'))
+
+
+def pass_targets(plan, cuts, k, final_target):
+    """
+    Depth targets for pass k (0-based) of len(cuts) passes, from the depths in
+    THIS plan's scan (a rescan before every pass after the first).
+
+    Pass k takes each valley at most cuts[k] deeper, and never deeper than
+    final_target minus what the later passes remove (their depths of cut added
+    up), so every later pass still gets its own depth of cut. The last pass
+    goes to final_target. Valleys needing nothing in this pass are left out.
+
+    Sets vl['pass_target'] / vl['pass_cut'] and returns a summary with
+    'remaining_mm': the most any valley still needs after this pass.
+    """
+    n = len(cuts)
+    last = k >= n - 1
+    reserve = float(sum(cuts[k + 1:])) if not last else 0.0
+    T = float(final_target)
+    active, cut_max, rem_max, over = 0, 0.0, 0.0, []
+    for vl in plan['valleys']:
+        cur = vl.get('current_depth')
+        if cur is None or not vl.get('grind'):
+            vl['pass_target'], vl['pass_cut'], vl['pass_on'] = None, 0.0, False
+            continue
+        cur = float(cur)
+        # rough passes: REG 131 holds 0.01 mm steps -> round DOWN so no pass cuts past its depth of cut
+        tgt = T if last else math.floor(min(cur + float(cuts[k]), T - reserve) * 100 + 1e-6) / 100.0
+        cut = max(0.0, tgt - cur)
+        vl['pass_target'] = round(max(tgt, cur), 4)
+        vl['pass_cut'] = round(cut, 4)
+        vl['pass_on'] = cut >= (PASS_MIN_FINISH_MM if last else PASS_MIN_CUT_MM) - 1e-9
+        if not is_selected(vl):
+            continue
+        if vl['pass_on']:
+            active += 1
+            cut_max = max(cut_max, cut)
+            if last and cut > float(cuts[k]) + 0.03:      # past scan noise
+                over.append((vl['between'], round(cut, 3)))
+        rem_max = max(rem_max, T - (max(tgt, cur) if vl['pass_on'] else cur))
+    return {'pass': k + 1, 'of': n, 'cut_mm': float(cuts[k]), 'reserve_mm': round(reserve, 4),
+            'final_target_mm': T, 'valleys': active, 'cut_max_mm': round(cut_max, 4),
+            'remaining_mm': round(rem_max, 4), 'last_overload': over}
 
 
 def project_to_image(calib, pos_xy, u, v):

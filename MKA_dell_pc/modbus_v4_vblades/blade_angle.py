@@ -41,12 +41,14 @@ FRAMES_TO_AVERAGE = 20      # frames averaged when you press SPACE / use --once
 #   None, "ccw90" (90 deg counter-clockwise), "cw90", "180"
 FRAME_ROTATION = "ccw90"
 
-# Your camera sees the plate MIRRORED compared with the CAD drawing (it looks
-# at the back face, or ReverseX/ReverseY is on in SpinView). With only 3 holes
-# visible the program cannot work this out by itself, so it is set here.
-# True for the setup in the first test image. If the plate is never found,
-# try flipping this.
-MIRRORED = True
+# Does the camera see the plate mirrored compared with the CAD drawing?
+#   None  = work it out from the holes every time (default)
+#   False = normal view, True = mirrored (looking at the back face, or
+#           ReverseX/ReverseY switched on in the camera)
+# The program prints which one it found ("View: normal/mirrored"). Once you
+# know, you can fix it here. Note: a SpinView screenshot can be flipped by the
+# SpinView display even when the camera stream itself is not.
+MIRRORED = None
 
 # Is the plate darker than what is seen through the holes?
 PLATE_IS_DARK = True
@@ -65,7 +67,10 @@ ANGLE_OFFSET = 0.0
 
 # Reject a match whose holes are further than this from the CAD pattern.
 MAX_FIT_ERROR_MM = 0.30          # 4 or 5 holes
-MAX_FIT_ERROR_MM_3HOLES = 0.15   # 3 holes (stricter - fewer points to check)
+MAX_FIT_ERROR_MM_3HOLES = 0.05   # 3 holes (stricter - fewer points to check)
+# The best match must beat the next-best way of labelling the holes by at least
+# this much, otherwise the frame is rejected as ambiguous.
+MIN_MATCH_MARGIN_MM = 0.04
 
 # Hole geometry for the tilt-from-hole calculation.
 HOLE_DIAMETER_MM = 2.0
@@ -342,17 +347,18 @@ def find_hole_candidates(gray):
     return groups, bw
 
 
-def model_points():
-    return HOLES_MM * [1, -1] if MIRRORED else HOLES_MM
+def model_points(mirrored):
+    return HOLES_MM * [1, -1] if mirrored else HOLES_MM
 
 
 def match(holes):
-    """Find which CAD holes these image holes are. Tries the most holes first."""
-    model = model_points()
+    """Find which CAD holes these image holes are. Tries the most holes first.
+    Returns (err_mm, holes, cad_ids, mirrored) or None."""
+    mirror_opts = (False, True) if MIRRORED is None else (MIRRORED,)
     holes = sorted(holes, key=lambda h: h[2], reverse=True)[:7]
     for m in range(min(len(holes), 5), 2, -1):
         limit = MAX_FIT_ERROR_MM if m >= 4 else MAX_FIT_ERROR_MM_3HOLES
-        best = None
+        cands = []
         for combo in itertools.combinations(holes, m):
             areas = [h[2] for h in combo]
             if max(areas) > 1.6 * min(areas):
@@ -360,18 +366,24 @@ def match(holes):
             # px/mm from the hole size itself - used to reject wrong matches
             hole_scale = math.sqrt(4 * np.mean(areas) / math.pi) / HOLE_DIAMETER_MM
             pts_up = np.array([[h[0], -h[1]] for h in combo])
-            for ids in itertools.permutations(range(5), m):
-                scale, err = fit_similarity(model[list(ids)], pts_up)
-                if abs(scale / hole_scale - 1) > 0.2:
-                    continue
-                if best is None or err < best[0]:
-                    best = (err, combo, ids)
-        if best is not None and best[0] <= limit:
+            for mir in mirror_opts:
+                model = model_points(mir)
+                for ids in itertools.permutations(range(5), m):
+                    scale, err = fit_similarity(model[list(ids)], pts_up)
+                    if abs(scale / hole_scale - 1) > 0.2:
+                        continue
+                    cands.append((err, combo, ids, mir))
+        if not cands:
+            continue
+        cands.sort(key=lambda c: c[0])
+        best = cands[0]
+        second = cands[1][0] if len(cands) > 1 else 1e9
+        if best[0] <= limit and second - best[0] >= MIN_MATCH_MARGIN_MM:
             return best
     return None
 
 
-def analyse(A, cov):
+def analyse(A, cov, mirrored):
     """Angle / scale / tilt from the pattern affine A and mean hole covariance."""
     U, S, Vt = np.linalg.svd(A)
     if np.linalg.det(U @ Vt) < 0:          # should not happen with correct mirror
@@ -388,7 +400,7 @@ def analyse(A, cov):
     lam_min, lam_max = max(ev[0], 1e-12), ev[1]
     hole_ratio = math.sqrt(lam_min / lam_max)
     hole_axis = wrap90(math.degrees(math.atan2(evec[1, 1], evec[0, 1])) - angle)
-    if MIRRORED:                            # report axes in the drawing's frame
+    if mirrored:                            # report axes in the drawing's frame
         pat_axis, hole_axis = wrap90(-pat_axis), wrap90(-hole_axis)
     return dict(
         angle=angle, scale=scale,
@@ -412,13 +424,13 @@ def detect(frame):
             found = mres
     if found is None:
         return None, bw
-    err, combo, ids = found
-    model = model_points()[list(ids)]
+    err, combo, ids, mir = found
+    model = model_points(mir)[list(ids)]
     pts = np.array([[h[0], h[1]] for h in combo])
     A, t = fit_affine(model, pts * [1, -1])
-    res = dict(A=A, err_mm=err, pts=pts, ids=ids,
+    res = dict(A=A, err_mm=err, pts=pts, ids=ids, mirrored=mir,
                cov=np.mean([h[3] for h in combo], axis=0))
-    res.update(analyse(A, res["cov"]))
+    res.update(analyse(A, res["cov"], mir))
     # where the plate centre (C hole) is, even if C itself is out of view
     res["centre"] = (t[0], -t[1])
     return res, bw
@@ -438,9 +450,13 @@ def measure(get_frame, n):
             results.append(res)
     if not results:
         return None
+    # only average frames that agree with the latest on mirror + holes used
+    ref = results[-1]
+    results = [r for r in results if r["mirrored"] == ref["mirrored"] and r["ids"] == ref["ids"]]
     A = np.mean([r["A"] for r in results], axis=0)
     cov = np.mean([r["cov"] for r in results], axis=0)
-    out = analyse(A, cov)
+    out = analyse(A, cov, ref["mirrored"])
+    out["mirrored"] = ref["mirrored"]
     out["centre"] = tuple(np.mean([r["centre"] for r in results], axis=0))
     out["err_mm"] = float(np.mean([r["err_mm"] for r in results]))
     out["ids"] = results[-1]["ids"]
@@ -453,8 +469,8 @@ def measure(get_frame, n):
 # ============================================================================
 def print_result(m):
     if m is None:
-        print("!! Plate NOT found. Check: at least 3 holes fully in view, focus,\n"
-              "   lighting (press t in live view), and the MIRRORED setting.")
+        print("!! Plate NOT found (or hole match ambiguous). Check: at least 3 holes\n"
+              "   fully in view, focus, lighting (press t in live view), MIRRORED setting.")
         return
     res, std, n = m
     robot_angle = wrap180(ANGLE_SIGN * res["angle"] + ANGLE_OFFSET)
@@ -463,7 +479,9 @@ def print_result(m):
     print("-" * 66)
     print(f"  Camera angle  : {res['angle']:8.3f} deg   (+/- {std:.3f}, {n} frames)")
     print(f"  ROBOT ANGLE   : {robot_angle:8.3f} deg")
-    print(f"  Holes used    : {len(res['ids'])}  ({used})   fit error {res['err_mm']:.3f} mm")
+    view = "MIRRORED" if res["mirrored"] else "normal"
+    print(f"  Holes used    : {len(res['ids'])}  ({used})   fit error {res['err_mm']:.3f} mm"
+          f"   View: {view}")
     print(f"  Plate centre  : ({cx:.1f}, {cy:.1f}) px   scale {res['scale']:.2f} px/mm")
     print()
     print(f"  Hole size     : {res['hole_major_mm']:.3f} x {res['hole_minor_mm']:.3f} mm"
@@ -496,7 +514,7 @@ def draw(frame, res):
     cx, cy = res["centre"]
     a = math.radians(res["angle"])
     L = 6 * res["scale"]
-    ya = a + (-math.pi / 2 if MIRRORED else math.pi / 2)
+    ya = a + (-math.pi / 2 if res["mirrored"] else math.pi / 2)
     # plate +X (handle -> tip) red, plate +Y green
     cv2.arrowedLine(out, (int(cx), int(cy)),
                     (int(cx + L * math.cos(a)), int(cy - L * math.sin(a))), (0, 0, 255), 3)

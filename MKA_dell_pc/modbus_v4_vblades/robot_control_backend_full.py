@@ -2703,6 +2703,68 @@ def _enforce_single_controller():
                                        f"currently has control."}), 423
     # token matches active controller → allowed to proceed
 
+# ── Dashboard input values (shared by every device) ──────────────────────────
+# Fields the dashboard has no other source for (robot IP, bay / grinder / angle /
+# depth / length, V-blade inputs, ...). Saved here, not in each browser, so a page
+# refresh — on any device — shows the last values typed on the controlling device.
+# Saving needs control (it is a POST); reading is open so viewers mirror the values.
+import json as _ui_json
+import math as _ui_math
+import re as _ui_re
+UI_INPUTS_FILE = 'dashboard_inputs.json'
+_ui_inputs_lock = Lock()
+_ui_inputs = {'values': {}, 'rev': 0}
+try:
+    with open(UI_INPUTS_FILE) as _f:
+        _d = _ui_json.load(_f)
+    if isinstance(_d, dict) and isinstance(_d.get('values'), dict):
+        _ui_inputs = {'values': _d['values'], 'rev': int(_d.get('rev', 0))}
+    print(f"✓ Dashboard inputs loaded ({len(_ui_inputs['values'])} fields)")
+except FileNotFoundError:
+    pass
+except Exception as _e:
+    print(f"⚠ Could not read {UI_INPUTS_FILE}: {_e}")
+
+
+def _ui_clean_value(v):
+    if isinstance(v, bool) or v is None:
+        return v
+    if isinstance(v, (int, float)):
+        return v if _ui_math.isfinite(v) else None
+    return str(v)[:200]
+
+
+@app.route('/api/ui/inputs', methods=['GET'])
+def ui_inputs_get():
+    with _ui_inputs_lock:
+        return jsonify({'success': True, 'values': dict(_ui_inputs['values']),
+                        'rev': _ui_inputs['rev']})
+
+
+@app.route('/api/ui/inputs', methods=['POST'])
+def ui_inputs_set():
+    data = request.json or {}
+    vals = data.get('values')
+    if not isinstance(vals, dict):
+        return jsonify({'success': False, 'message': 'values must be an object'}), 400
+    clean = {k: _ui_clean_value(v) for k, v in vals.items()
+             if isinstance(k, str) and _ui_re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,39}', k)}
+    with _ui_inputs_lock:
+        merged = dict(_ui_inputs['values']); merged.update(clean)
+        if len(merged) > 200:
+            return jsonify({'success': False, 'message': 'too many fields'}), 400
+        rev = _ui_inputs['rev'] + 1
+        tmp = UI_INPUTS_FILE + '.tmp'
+        try:
+            with open(tmp, 'w') as f:
+                _ui_json.dump({'values': merged, 'rev': rev}, f, indent=1)
+            _os.replace(tmp, UI_INPUTS_FILE)         # atomic: never a half-written file
+        except Exception as e:
+            return jsonify({'success': False, 'message': f'could not save: {e}'}), 500
+        _ui_inputs['values'] = merged; _ui_inputs['rev'] = rev
+    return jsonify({'success': True, 'rev': rev, 'saved': list(clean)})
+
+
 @app.route('/api/control/status', methods=['GET'])
 def control_status():
     from flask import request
@@ -2971,6 +3033,19 @@ scan_settings           = {'enabled': False,   # REG 160: robot scans before gri
                            'offset_min_mm': 0.03,  # ignore smaller shifts
                            'frame_h': 0,       # remembered so auto works with camera off
                            # V-edge blade (REG 186-189). Set per blade with SEND CONFIGURATION.
+                           'review_before_grind': False,  # hold each plan until the operator picks valleys
+                           # Multiple passes: each pass removes at most its own depth of cut, with
+                           # its own cutting motion; the blade is rescanned before every pass after
+                           # the first; the last pass finishes at the target depth.
+                           'multi_pass': False,
+                           'passes': [{'cut_mm': 0.30, 'cut_mode': 'sweep', 'plunge_vel_mm_s': 0.5,
+                                       'plunge_dwell_s': 1.0, 'plunge_z_mm': 0.0,
+                                       'sweep_up_vel_mm_s': 3.0, 'sweep_down_vel_mm_s': 5.0,
+                                       'spark_vel_mm_s': 10.0},
+                                      {'cut_mm': 0.05, 'cut_mode': 'sweep', 'plunge_vel_mm_s': 0.3,
+                                       'plunge_dwell_s': 1.5, 'plunge_z_mm': 0.0,
+                                       'sweep_up_vel_mm_s': 2.0, 'sweep_down_vel_mm_s': 3.0,
+                                       'spark_vel_mm_s': 5.0}],
                            'v_blade': False,
                            'v_angle_deg': 0.0,  # tilt of EACH side away from straight
                            'v_len1_mm': 0.0,    # start end -> V point, along the tooth line
@@ -4834,6 +4909,8 @@ class BladeDataModbusClient:
     REG_V_HALF          = 190   # Robot→PC 0 none, 1 first half, 2 second half
     REG_V_APEX_DIST     = 191   # PC→Robot ×10 mm: measured along travel, half-1 start → V point
     REG_V_LOCATED_LEN1  = 192   # PC→Robot ×10 mm: start end → V point found by the locate scan
+    REG_PASS_NUM        = 194   # Robot→PC: pass number of the scan running now (1, 2, …; 0 = idle)
+    REG_PASS_MORE       = 195   # PC→Robot: 1 = after this plan, rescan and grind another pass
     REG_V_SCAN_LATERAL  = 193   # PC→Robot ×100 mm signed: locate scan only, lateral move before the
                                 #   next stop (+ = toward the grinder) to keep the tips in view
     V_HALF_LOCATE       = 3     # REG 190 value during the straight "find the V point" scan
@@ -4893,6 +4970,16 @@ class BladeDataModbusClient:
             print(f"✓ Detection written: along={float(x_mm):.2f}mm lateral={float(y_mm):.2f}mm "
                   f"depth={depth_mm:.2f}mm status={status}{mapped}")
         return result
+
+    def write_pass_more(self, more):
+        """REG 195 — 1: the robot rescans and grinds another pass after this plan."""
+        if not self.connected: return None
+        return self.client.write_register(address=self.REG_PASS_MORE, value=1 if more else 0)
+
+    def write_depth_quiet(self, depth_mm):
+        """REG 131 without the log line (multi-pass: written before every cut)."""
+        if not self.connected: return None
+        return self.client.write_register(address=self.REG_DEPTH, value=self._u16(float(depth_mm) * 100))
 
     def write_target_depth(self, depth_mm):
         """REG 131 — the depth the robot cuts to (grind_v2 reads it before every cut)."""
@@ -5055,7 +5142,7 @@ class BladeDataModbusClient:
         the robot program sets REG 174 = 2; older programs send 16-bit X/Y, which
         only reach +/-327.67 mm (longer blades wrapped round). REG 190 = V-blade half."""
         if not self.connected: return None
-        r = self.client.read_holding_registers(address=self.REG_SCAN_ENABLE, count=31)  # 160-190
+        r = self.client.read_holding_registers(address=self.REG_SCAN_ENABLE, count=35)  # 160-194
         if r.isError(): return None
         g = r.registers
         fmt32 = (g[14] == self.POS_FORMAT_32)
@@ -5086,6 +5173,7 @@ class BladeDataModbusClient:
             'used_spark':  g[24] / 100.0 if len(g) > 25 else 0.0,
             'used_plunge': g[25] / 100.0 if len(g) > 25 else 0.0,
             'v_half':      g[30] if len(g) > 30 else 0,     # REG 190
+            'pass_no':     g[34] if len(g) > 34 else 0,     # REG 194 (0 = robot program without passes)
         }
 
     def read_register(self, address):
@@ -6353,6 +6441,7 @@ def _effective_scan_settings():
             'min_cut_mm': float(scan_settings.get('min_cut_mm', 0.05)),
             'max_depth_mm': float(scan_settings.get('max_depth_mm') or 0),
             'valley_offsets': bool(scan_settings.get('valley_offsets', True)),
+            'review_before_grind': bool(scan_settings.get('review_before_grind', False)),
             'offset_min_mm': float(scan_settings.get('offset_min_mm', 0.03)),
             'cut_mode': scan_settings.get('cut_mode', 'sweep'),
             'plunge_vel_mm_s': float(scan_settings.get('plunge_vel_mm_s', 0.5)),
@@ -6362,6 +6451,8 @@ def _effective_scan_settings():
             'sweep_down_vel_mm_s': float(scan_settings.get('sweep_down_vel_mm_s', 5.0)),
             'spark_vel_mm_s': float(scan_settings.get('spark_vel_mm_s', 10.0)),
             'cut_used': dict(cut_used),
+            'multi_pass': bool(scan_settings.get('multi_pass')),
+            'passes': scan_settings.get('passes') or [],
             'v_blade': vb}
 
 
@@ -6452,15 +6543,127 @@ def _axis_describe(gid=None):
             else f"REG134 = {a}, REG135 = {l}")
 
 
-def _push_cut_settings():
+def _push_cut_settings(src=None):
+    """REG 175-181 from the Cutting motion settings, or from one pass of a
+    multi-pass blade (src = that pass's dict)."""
+    c = src or scan_settings
     if modbus_client and modbus_client.connected:
-        modbus_client.write_cut_settings(scan_settings.get('cut_mode', 'sweep'),
-                                         float(scan_settings.get('plunge_vel_mm_s', 0.5)),
-                                         float(scan_settings.get('plunge_dwell_s', 1.0)),
-                                         float(scan_settings.get('plunge_z_mm', 0.0)),
-                                         float(scan_settings.get('sweep_up_vel_mm_s', 3.0)),
-                                         float(scan_settings.get('sweep_down_vel_mm_s', 5.0)),
-                                         float(scan_settings.get('spark_vel_mm_s', 10.0)))
+        modbus_client.write_cut_settings(c.get('cut_mode', 'sweep'),
+                                         float(c.get('plunge_vel_mm_s', 0.5)),
+                                         float(c.get('plunge_dwell_s', 1.0)),
+                                         float(c.get('plunge_z_mm', 0.0)),
+                                         float(c.get('sweep_up_vel_mm_s', 3.0)),
+                                         float(c.get('sweep_down_vel_mm_s', 5.0)),
+                                         float(c.get('spark_vel_mm_s', 10.0)))
+
+
+# ── Multiple passes ─────────────────────────────────────────────────────────
+# One record per blade half (0 = straight blade, 1/2 = V halves), opened by the
+# robot's first scan of that half (REG 194 = 1). It freezes the final target
+# depth (an auto target would otherwise move deeper after every pass) and keeps
+# the operator's skipped valleys from pass to pass.
+pass_state = {}
+
+
+def _passes_cfg():
+    """The pass list in use, or None for one pass (the Cutting motion settings)."""
+    ps = scan_settings.get('passes') or []
+    if scan_settings.get('multi_pass') and len(ps) >= 2:
+        return ps
+    return None
+
+
+def _pass_remember_selection(plan):
+    """Before a rescan replaces the plan: remember which valleys the operator skipped."""
+    try:
+        ps = pass_state.get(int(plan.get('v_half') or 0))
+        if ps is not None and plan.get('ok') and plan.get('valleys'):
+            ps['skip_u'] = [float(v['u']) for v in plan['valleys']
+                            if v.get('grind') and v.get('selected', True) is False]
+    except Exception:
+        pass
+
+
+def _pass_apply(plan, v_half, pass_no):
+    """Turn a fresh plan into the plan for this blade half's current pass.
+    Returns the pass dict whose cutting motion to use, or None (single pass)."""
+    cfg = _passes_cfg()
+    ps = pass_state.get(v_half)
+    if cfg and pass_no == 0:
+        # robot program without passes (REG 194 never set): it would stop after pass 1
+        plan.setdefault('warnings', []).insert(0, 'multiple passes are on but the robot program does not '
+                                                  'support them (REG 194 = 0) — load the updated modbus.drl; '
+                                                  'this blade is ground in one pass')
+        cfg = None
+    if pass_no <= 1 or ps is None:
+        if not cfg:
+            pass_state.pop(v_half, None)
+            return None
+        ps = {'final_target': float(plan['target_depth_mm']), 'cuts': [float(c['cut_mm']) for c in cfg],
+              'cfg': [dict(c) for c in cfg], 'next_k': 0, 'repeat': 0, 'history': [],
+              'skip_u': [], 'started': time.time()}
+        pass_state[v_half] = ps
+    cuts, n = ps['cuts'], len(ps['cuts'])
+    # the operator's skipped valleys carry over (same scan start: matched by position)
+    if ps['skip_u']:
+        P = float(plan['pitch_mm'])
+        for v in plan['valleys']:
+            if v.get('grind') and any(abs(float(v['u']) - u) < 0.35 * P for u in ps['skip_u']):
+                v['selected'] = False
+    plan['target_depth_mm'] = ps['final_target']
+    k = min(ps['next_k'], n - 1)
+    skipped = []
+    while True:
+        info = blade_scan.pass_targets(plan, cuts, k, ps['final_target'])
+        if info['valleys'] > 0 or k >= n - 1:
+            break
+        skipped.append(k + 1)                  # nothing to cut in this pass: same scan, next pass
+        k += 1
+        ps['repeat'] = 0
+    ps['k'] = k
+    repeat_needed = (k < n - 1 and info['remaining_mm'] > info['reserve_mm'] + blade_scan.PASS_REPEAT_TOL_MM)
+    if repeat_needed and ps['repeat'] < blade_scan.PASS_MAX_REPEATS:
+        ps['next_k'], ps['repeat'] = k, ps['repeat'] + 1
+    else:
+        ps['next_k'], ps['repeat'] = k + 1, 0
+    info.update({'scan': pass_no, 'repeat_next': ps['next_k'] == k, 'more': ps['next_k'] < n,
+                 'skipped': skipped, 'mode': ps['cfg'][k].get('cut_mode', 'sweep'),
+                 'history': list(ps['history'])})
+    plan['passes'] = info
+    warn = []
+    if skipped:
+        warn.append(f"pass {', '.join(map(str, skipped))}: nothing to cut — went straight to pass {k + 1}")
+    if repeat_needed and not info['repeat_next']:
+        warn.append(f"pass {k + 1} already repeated {blade_scan.PASS_MAX_REPEATS} times — the later "
+                    f"passes will remove more than their depth of cut")
+    elif info['repeat_next']:
+        warn.append(f"a valley needs {info['remaining_mm'] + info['cut_max_mm']:.2f} mm more but the "
+                    f"later passes only remove {info['reserve_mm']:.2f} mm — pass {k + 1} runs again "
+                    f"after this one")
+    if info['last_overload']:
+        b, c = max(info['last_overload'], key=lambda x: x[1])
+        warn.append(f"last pass removes up to {c:.2f} mm (valley {b}), more than its "
+                    f"{cuts[-1]:.2f} mm depth of cut")
+    plan['warnings'] = warn + list(plan.get('warnings', []))
+    plan['message'] = (f"Pass {k + 1}/{n}: {info['valleys']} valleys, up to {info['cut_max_mm']:.2f} mm "
+                       f"each (target {ps['final_target']:.2f} mm) — " + plan.get('message', ''))
+    print(f"🔁 Pass {k + 1}/{n} (scan {pass_no}): {info['valleys']} valleys, depth of cut {cuts[k]:.2f} mm, "
+          f"max {info['cut_max_mm']:.3f} mm, still to go after it {info['remaining_mm']:.3f} mm"
+          + (f" → pass {k + 1} again" if info['repeat_next'] else ''))
+    return ps['cfg'][k]
+
+
+def _pass_finished(plan):
+    """A multi-pass plan was ground to the end: log it, say whether another pass follows."""
+    info = plan.get('passes')
+    if not info:
+        return False
+    ps = pass_state.get(int(plan.get('v_half') or 0))
+    if ps is None:
+        return False
+    ps['history'].append({'pass': info['pass'], 'scan': info['scan'], 'valleys': info['valleys'],
+                          'cut_max_mm': info['cut_max_mm'], 't': time.strftime('%H:%M:%S')})
+    return bool(info.get('more'))
 
 
 def _push_scan_settings():
@@ -6477,17 +6680,21 @@ def _push_scan_settings():
     return eff
 
 
-def _plan_blade(U, V, frames=None, vblade=None, min_target_mm=None):
+def _plan_blade(U, V, frames=None, vblade=None, min_target_mm=None, fixed_target_mm=None):
     """fit + depth target + spacing correction with the current settings.
     vblade: one half of a V blade (see _v_fit_params). min_target_mm: auto mode never
-    goes shallower than this (V half 2 uses half 1's target)."""
+    goes shallower than this (V half 2 uses half 1's target). fixed_target_mm: the
+    target this blade was given on its first pass (multi-pass rescans)."""
     target = last_commanded_depth_mm
     if target is None and modbus_client and modbus_client.connected:
         v = modbus_client.read_register(_SC.REG_DEPTH)
         target = modbus_client._s16(v) / 100.0 if v is not None else None
+    mode = scan_settings.get('depth_mode', 'fixed')
+    if fixed_target_mm is not None:
+        target, mode = float(fixed_target_mm), 'fixed'
     return blade_scan.plan_blade(
         U, V, _configured_pitch(), target,
-        depth_mode=scan_settings.get('depth_mode', 'fixed'),
+        depth_mode=mode,
         min_cut_mm=float(scan_settings.get('min_cut_mm', 0.05)),
         max_depth_mm=float(scan_settings.get('max_depth_mm') or 0) or None,
         frames=frames, valley_offsets=bool(scan_settings.get('valley_offsets', True)),
@@ -6529,9 +6736,14 @@ def _scan_fail(msg):
     return False
 
 
-def _scan_begin(v_half=0):
-    """Robot raised REG 166 to 1: open a new session. v_half = REG 190 (V blades)."""
+def _scan_begin(v_half=0, pass_no=0):
+    """Robot raised REG 166 to 1: open a new session. v_half = REG 190 (V blades),
+    pass_no = REG 194 (1 = first scan of this blade half, 2+ = rescan for another pass)."""
     global scan_session, scan_plan, scan_profile_plot
+    if scan_plan and int(pass_no or 0) > 1:
+        _pass_remember_selection(scan_plan)
+    if int(pass_no or 0) <= 1 and int(v_half or 0) != _SC.V_HALF_LOCATE:
+        pass_state.pop(int(v_half or 0), None)     # first scan of this half: a new pass record
     with scan_lock:
         scan_session = None
         scan_plan = None
@@ -6540,7 +6752,7 @@ def _scan_begin(v_half=0):
                            'frames': 0, 'started': time.time(), 'finished': None,
                            'saved': None, 'issued': 0, 'last_move': None,
                            'crosscheck': None, 'refine': None, 'coverage': None,
-                           'warnings': [], 'v_half': int(v_half or 0)})
+                           'warnings': [], 'v_half': int(v_half or 0), 'pass_no': int(pass_no or 0)})
     if int(v_half or 0) != 2:
         v_state['half1_target_mm'] = None          # new blade (or half 1): forget the last one
     if int(v_half or 0) in (0, _SC.V_HALF_LOCATE):
@@ -6577,7 +6789,7 @@ def _scan_begin(v_half=0):
         sess = blade_scan.ScanSession(calib, tip, shape, _nominal_pitch(), current_grinder_id)
     except ValueError as e:
         return _scan_fail(str(e))
-    sess.extra = {'v_half': int(v_half or 0)}
+    sess.extra = {'v_half': int(v_half or 0), 'pass_no': int(pass_no or 0)}
     with scan_lock:
         scan_session = sess
         scan_state.update({'phase': 'scanning',
@@ -6726,9 +6938,14 @@ def _scan_finalize():
             return _v_locate_finalize(sess, U, V, coverage)
         vb = _v_fit_params(v_half, sess.calib, sess.grinder_px)
         sess.extra['vblade'] = vb
+        pass_no = int(sess.extra.get('pass_no') or 0)
+        ps0 = pass_state.get(v_half) if pass_no > 1 else None
         plan = _plan_blade(U, V, frames=sess.frame_edges(), vblade=vb,
-                           min_target_mm=_v_half1_target() if v_half == 2 else None)
+                           min_target_mm=_v_half1_target() if v_half == 2 else None,
+                           fixed_target_mm=ps0['final_target'] if ps0 else None)
         plan['v_half'] = v_half
+        if ps0 and plan.get('ok'):
+            plan['depth_mode'] = ps0.get('depth_mode', plan.get('depth_mode'))
         if plan.get('ok') and plan.get('depth_mode') == 'auto':
             # The robot cuts to REG 131: give it this blade's auto target BEFORE
             # SCAN_RESULT=1. Grinding must not start on a stale depth.
@@ -6787,12 +7004,31 @@ def _scan_finalize():
             except Exception as e:
                 cross = {'ok': None, 'message': f'cross-check error: {e}'}
 
+        pass_cut = None
+        if plan.get('ok'):
+            try:
+                pass_cut = _pass_apply(plan, v_half, pass_no)
+                if pass_cut is not None and pass_no <= 1:
+                    pass_state[v_half]['depth_mode'] = plan.get('depth_mode')
+            except Exception as e:
+                import traceback; traceback.print_exc()
+                plan = {'ok': False, 'message': f'multi-pass planning failed: {e}', 'v_half': v_half}
+        if plan.get('ok'):
+            try:
+                _push_cut_settings(pass_cut)        # this pass's cutting motion (or the normal one)
+                if modbus_client and modbus_client.connected:
+                    modbus_client.write_pass_more(False)
+            except Exception as e:
+                print(f"⚠ could not write the cutting motion: {e}")
         pu, pv = blade_scan.profile_for_plot(U, V)
+        # review only the first scan of a blade half; later passes keep its selection
+        review = bool(plan.get('ok') and scan_settings.get('review_before_grind') and pass_no <= 1)
         with scan_lock:
             scan_plan = plan
             scan_profile_plot = {'u': pu, 'v': pv}
-            scan_state.update({'phase': 'ready' if plan.get('ok') else 'failed',
-                               'message': plan.get('message', ''),
+            scan_state.update({'phase': 'review' if review else ('ready' if plan.get('ok') else 'failed'),
+                               'message': (_v_label(v_half) + 'Plan ready — pick the valleys to grind, then '
+                                           'press GRIND SELECTED' if review else plan.get('message', '')),
                                'finished': time.time(), 'saved': saved, 'crosscheck': cross,
                                'refine': refine, 'coverage': round(coverage, 4),
                                'warnings': plan.get('warnings', [])})
@@ -6803,6 +7039,9 @@ def _scan_finalize():
                   f"max removal {st.get('removal_max_mm')} mm")
             for w in plan['warnings']:
                 print(f"  ⚠ {w}")
+            if review:
+                print("⏸ Holding the plan for review — the robot waits until GRIND SELECTED or CANCEL")
+                return 'hold'                   # the watcher does NOT write SCAN_RESULT yet
             return True
         print(f"✗ Scan plan failed: {plan.get('message')}")
         try:
@@ -6969,7 +7208,7 @@ def _scan_watcher(gen):
 
             if st == _SC.SCAN_STATE_SCANNING and prev_state != _SC.SCAN_STATE_SCANNING:
                 last_acked = None
-                _scan_begin(blk.get('v_half', 0))
+                _scan_begin(blk.get('v_half', 0), blk.get('pass_no', 0))
             if (st == _SC.SCAN_STATE_SCANNING and seq and seq != last_acked
                     and scan_state['phase'] == 'scanning'):
                 _scan_capture_step(seq, (blk['pos_x'], blk['pos_y'], blk['pos_z']))
@@ -6978,7 +7217,8 @@ def _scan_watcher(gen):
             if st == _SC.SCAN_STATE_DONE and prev_state != _SC.SCAN_STATE_DONE:
                 if scan_state['phase'] == 'scanning':
                     ok = _scan_finalize()
-                    mc.write_scan_result(_SC.SCAN_RESULT_OK if ok else _SC.SCAN_RESULT_FAIL)
+                    if ok != 'hold':            # 'hold' = waiting for the operator's valley selection
+                        mc.write_scan_result(_SC.SCAN_RESULT_OK if ok else _SC.SCAN_RESULT_FAIL)
                 else:
                     _scan_fail(scan_state.get('message') or 'scan was not recorded')
             if st == _SC.SCAN_STATE_GRINDING and prev_state != _SC.SCAN_STATE_GRINDING:
@@ -7002,6 +7242,12 @@ def _scan_watcher(gen):
                     _drive_plan(mc, blk)
                 elif ph not in ('complete', 'stopped'):
                     _drive_wait(f"plan phase is '{ph}' — not driving cuts")
+            if (st == _SC.SCAN_STATE_IDLE and prev_state == _SC.SCAN_STATE_DONE
+                    and scan_state.get('phase') == 'review'):
+                with scan_lock:                 # robot gave up waiting (STOP pressed, or its time-out)
+                    scan_state.update({'phase': 'aborted', 'finished': time.time(),
+                                       'message': 'Robot stopped waiting for the valley selection — '
+                                                  'blade returned unground'})
             if st == _SC.SCAN_STATE_IDLE and prev_state in (_SC.SCAN_STATE_SCANNING,
                                                            _SC.SCAN_STATE_GRINDING):
                 with scan_lock:
@@ -7048,15 +7294,27 @@ def _plan_issue(blk=None):
             first = scan_state['issued'] == 0
         mv = blade_scan.next_move(plan, calib, tip, pos, first=first)
         if mv.get('done'):
+            info = plan.get('passes')
+            more = _pass_finished(plan) if info else False
+            if info:
+                mc.write_pass_more(more)                                 # BEFORE the result below
+                if not more:                                             # blade done: normal settings back
+                    mc.write_target_depth(plan['target_depth_mm'])
+                    _push_cut_settings()
             mc.write_scan_result(_SC.SCAN_RESULT_PLAN_DONE)              # BEFORE STATUS=0: the robot
             mc.write_detection(x_mm=0, y_mm=0, status=0, depth_mm=0.0)   # checks it once its loop ends
+            vh = (f"V half {plan.get('v_half')}: " if plan.get('v_half') else '')
+            if info:
+                nxt = pass_state.get(int(plan.get('v_half') or 0), {}).get('next_k', 0) + 1
+                msg = (f"Pass {info['pass']}/{info['of']} done ({mv['total']} valleys) — "
+                       + ((f"rescanning, pass {nxt} runs again" if nxt == info['pass'] else
+                           f"rescanning for pass {nxt}") if more else 'all passes done'))
+            else:
+                msg = f"All {mv['total']} planned valleys ground"
             with scan_lock:
-                scan_state.update({'phase': 'complete',
-                                   'message': (f"V half {plan.get('v_half')}: " if plan.get('v_half') else '')
-                                              + f"All {mv['total']} planned valleys ground"})
-            print(f"✓ Plan complete ({mv['total']} valleys) — STATUS=0 written")
-            return {'kind': 'done', 'message': f"Plan complete — all {mv['total']} valleys ground "
-                                               f"(STATUS=0 sent)"}
+                scan_state.update({'phase': 'complete', 'message': vh + msg})
+            print(f"✓ {vh}{msg} — STATUS=0 written")
+            return {'kind': 'done', 'message': f"{vh}{msg} (STATUS=0 sent)"}
         if 'error' in mv:
             with scan_lock:
                 scan_state['message'] = f"Plan refused a move: {mv['error']}"
@@ -7084,6 +7342,11 @@ def _plan_issue(blk=None):
             'offset_mm': vl.get('offset_mm', 0.0),
             'robot_pos': {'x': blk['pos_x'], 'y': blk['pos_y'], 'seq': blk['pos_seq']},
         }
+        if mv.get('target_mm') is not None:                # multi-pass: this valley's depth for this pass
+            r = mc.write_depth_quiet(mv['target_mm'])
+            if r is None or r.isError():
+                return {'kind': 'error', 'message': 'Plan: failed to write the pass depth (REG 131)'}
+            result['target_mm'] = round(float(mv['target_mm']), 2)
         r = mc.write_detection(x_mm=x_mm, y_mm=y_mm, status=1, depth_mm=depth)
         if r is None or r.isError():
             return {'kind': 'error', 'message': 'Plan: failed to write to robot'}
@@ -7116,7 +7379,8 @@ def _plan_issue(blk=None):
                                      f"({mv['done_count'] + 1}/{mv['total']})")
         _off = vl.get('offset_mm') or 0.0
         print(f"📐 Plan move: valley {vl.get('between')} X={x_mm:.2f} Y={y_mm:.2f} "
-              f"depth={depth:.2f} (robot at X={pos[0]:.2f} Y={pos[1]:.2f})"
+              f"depth={depth:.2f}" + (f" → {mv['target_mm']:.2f}" if mv.get('target_mm') is not None else '')
+              + f" (robot at X={pos[0]:.2f} Y={pos[1]:.2f})"
               + (f" | spacing offset {_off:+.3f} mm" if _off else ""))
         return {'kind': 'move', 'result': result, 'message': f"Plan valley {vl.get('between')} sent"}
     except Exception as e:
@@ -7141,11 +7405,12 @@ def _plan_summary():
     p = scan_plan
     if not p:
         return None
+    sel = _selection_counts(p)
     keys = ('ok', 'message', 'pitch_mm', 'pitch_nominal_mm', 'pitch_quality', 'stats',
             'warnings', 'target_depth_mm', 'coverage', 'frames', 'refine', 'grinder_id',
             'created', 'calib', 'depth_mode', 'auto_target', 'v', 'v_half',
-            'locate', 'len1_mm', 'angle_half1_deg', 'angle_half2_deg', 'angle_mean_deg')
-    return {k: p.get(k) for k in keys}
+            'locate', 'len1_mm', 'angle_half1_deg', 'angle_half2_deg', 'angle_mean_deg', 'passes')
+    return dict({k: p.get(k) for k in keys}, selection=sel)
 
 
 @app.route('/api/scan/status', methods=['GET'])
@@ -7208,6 +7473,90 @@ def scan_live_route():
         return jsonify({'success': False, 'message': str(e)}), 500
 
 
+def _selection_counts(p):
+    vs = (p or {}).get('valleys') or []
+    grindable = [v for v in vs if v.get('grind')]
+    return {'grindable': len(grindable), 'selected': sum(1 for v in grindable if v.get('selected', True)),
+            'this_pass': sum(1 for v in vs if blade_scan.in_pass(v, p)) if (p or {}).get('passes') else None,
+            'review': scan_state.get('phase') == 'review', 'rev': int((p or {}).get('sel_rev', 0))}
+
+
+def _valleys_passed(plan):
+    """Indices of valleys the robot has already moved past on this blade (locked)."""
+    if scan_state.get('phase') not in ('grinding',) or not plan.get('calib'):
+        return set()
+    tip = get_current_grinder_tip()
+    blk = modbus_client.read_scan_block() if (modbus_client and modbus_client.connected) else None
+    if not tip or not blk or not blk.get('pos_seq'):
+        return set()
+    Ga = float(blade_scan.CameraCalib(**plan['calib']).img_to_cam(tip[0], tip[1])[0])
+    lim = blk['pos_x'] + blade_scan.PLAN_MIN_ADVANCE_FRAC * plan['pitch_mm']
+    return {v['i'] for v in plan['valleys'] if Ga - v['u'] < lim}
+
+
+@app.route('/api/scan/selection', methods=['POST'])
+def scan_selection_route():
+    """Which valleys to grind. Body: {"selected": [valley index, ...]} = exactly these.
+    Allowed while the plan is ready / held for review / grinding; valleys the robot
+    has already passed cannot be changed."""
+    p = scan_plan
+    if not (p and p.get('ok') and p.get('valleys')) or p.get('locate'):
+        return jsonify({'success': False, 'message': 'No grinding plan to select from'}), 400
+    if scan_state.get('phase') not in ('ready', 'review', 'grinding'):
+        return jsonify({'success': False, 'message': f"Plan is {scan_state.get('phase')} — nothing left to select"}), 409
+    data = request.json or {}
+    want = data.get('selected')
+    if not isinstance(want, list):
+        return jsonify({'success': False, 'message': 'selected must be a list of valley numbers'}), 400
+    want = {int(i) for i in want}
+    passed = _valleys_passed(p)
+    changed = 0
+    with scan_lock:
+        for v in p['valleys']:
+            if not v.get('grind') or v['i'] in passed:
+                continue
+            new = v['i'] in want
+            if bool(v.get('selected', True)) != new:
+                v['selected'] = new
+                changed += 1
+        if changed:
+            p['sel_rev'] = int(p.get('sel_rev', 0)) + 1     # other screens reload the plan when this moves
+    sel = _selection_counts(p)
+    msg = f"{sel['selected']} of {sel['grindable']} valleys selected"
+    if passed:
+        msg += f" ({len(passed)} already passed — locked)"
+    print(f"☑ Valley selection: {msg}")
+    return jsonify({'success': True, 'message': msg, 'changed': changed, 'selection': sel})
+
+
+@app.route('/api/scan/review', methods=['POST'])
+def scan_review_route():
+    """Release a plan held for review: {"action": "grind"} or {"action": "cancel"}."""
+    action = (request.json or {}).get('action')
+    if scan_state.get('phase') != 'review':
+        return jsonify({'success': False, 'message': 'No plan is waiting for review'}), 409
+    mc = modbus_client
+    if not (mc and mc.connected):
+        return jsonify({'success': False, 'message': 'Not connected to the robot'}), 400
+    if action == 'grind':
+        sel = _selection_counts(scan_plan)
+        if sel['selected'] == 0:
+            return jsonify({'success': False, 'message': 'No valleys selected — select some, or CANCEL'}), 400
+        mc.write_scan_result(_SC.SCAN_RESULT_OK)
+        with scan_lock:
+            scan_state.update({'phase': 'ready', 'message': f"Grinding {sel['selected']} of "
+                                                            f"{sel['grindable']} selected valleys"})
+        print(f"▶ Review done — grinding {sel['selected']} of {sel['grindable']} valleys")
+        return jsonify({'success': True, 'message': f"Grinding {sel['selected']} of {sel['grindable']} valleys"})
+    if action == 'cancel':
+        mc.write_scan_result(_SC.SCAN_RESULT_FAIL)
+        with scan_lock:
+            scan_state.update({'phase': 'stopped', 'message': 'Cancelled at review — blade returned unground'})
+        print("✕ Review cancelled — blade returned unground")
+        return jsonify({'success': True, 'message': 'Cancelled — the robot returns the blade unground'})
+    return jsonify({'success': False, 'message': "action must be 'grind' or 'cancel'"}), 400
+
+
 @app.route('/api/scan/plan', methods=['GET'])
 def scan_plan_route():
     p = scan_plan
@@ -7228,7 +7577,8 @@ def scan_plan_route():
             calib = blade_scan.CameraCalib(**p['calib'])
             Ga = float(calib.img_to_cam(tip[0], tip[1])[0])
             lim = robot_pos['x'] + blade_scan.PLAN_MIN_ADVANCE_FRAC * p['pitch_mm']
-            out['valleys'] = [dict(v, done=bool(v.get('grind') and Ga - v['u'] < lim))
+            out['valleys'] = [dict(v, passed=bool(Ga - v['u'] < lim),
+                                   done=bool(blade_scan.in_pass(v, p) and Ga - v['u'] < lim))
                               for v in p['valleys']]
     except Exception:
         pass
@@ -7263,6 +7613,8 @@ def scan_settings_route():
                 scan_settings['min_cut_mm'] = v
             if 'valley_offsets' in data:
                 scan_settings['valley_offsets'] = bool(data['valley_offsets'])
+            if 'review_before_grind' in data:
+                scan_settings['review_before_grind'] = bool(data['review_before_grind'])
             if 'offset_min_mm' in data:
                 v = float(data['offset_min_mm'])
                 if not (0.005 <= v <= 0.5):
@@ -7335,6 +7687,13 @@ def cut_settings_route():
         changed = [k for k in CUT_KEYS if new[k] != cur[k]]
         scan_settings.update(new)
         _save_scan_settings()
+        in_pass = bool(scan_plan and scan_plan.get('passes') and
+                       scan_state.get('phase') in ('review', 'ready', 'grinding'))
+        if in_pass:     # a multi-pass blade uses each pass's own motion: keep it until the blade is done
+            return jsonify({'success': True, **new, 'changed': changed, 'written': False,
+                            'cut_used': dict(cut_used),
+                            'message': f'{_cut_desc(new)} — saved; this blade is being ground in passes '
+                                       f'with their own speeds, so it applies to single-pass blades'})
         try:
             _push_cut_settings()
         except Exception as e:
@@ -7346,6 +7705,71 @@ def cut_settings_route():
                         'message': (f'{desc} — written to REG 175-181, applies from the next cut'
                                     if written else f'{desc} — saved (robot not connected)')})
     return jsonify({'success': True, **cur, 'cut_used': dict(cut_used)})
+
+
+PASS_LIMITS = {'n': (2, 6), 'cut_mm': (0.01, 2.0)}
+
+
+def _check_pass(c, i):
+    """One pass from the dashboard -> clean dict (same limits as Cutting motion)."""
+    d = {k: c.get(k, CUT_DEFAULTS[k]) for k in CUT_KEYS}
+    d['cut_mm'] = float(c.get('cut_mm', 0))
+    for k in CUT_KEYS:
+        if k != 'cut_mode':
+            d[k] = float(d[k])
+    lo, hi = PASS_LIMITS['cut_mm']
+    if not (lo <= d['cut_mm'] <= hi):
+        raise ValueError(f'pass {i}: depth of cut must be {lo:g}-{hi:g} mm')
+    if d['cut_mode'] not in ('sweep', 'direct'):
+        raise ValueError(f"pass {i}: mode must be 'sweep' or 'direct'")
+    if not (0.05 <= d['plunge_vel_mm_s'] <= 10.0):
+        raise ValueError(f'pass {i}: feed speed must be 0.05-10 mm/s')
+    if not (0.0 <= d['plunge_dwell_s'] <= 10.0):
+        raise ValueError(f'pass {i}: dwell must be 0-10 s')
+    if not (-5.0 <= d['plunge_z_mm'] <= 5.0):
+        raise ValueError(f'pass {i}: height on the wheel must be -5 to +5 mm')
+    lo, hi = SWEEP_VEL_RANGE
+    for k, name in (('sweep_up_vel_mm_s', 'up stroke'), ('sweep_down_vel_mm_s', 'down stroke'),
+                    ('spark_vel_mm_s', 'spark-out')):
+        if not (lo <= d[k] <= hi):
+            raise ValueError(f'pass {i}: {name} speed must be {lo:g}-{hi:g} mm/s')
+    return d
+
+
+@app.route('/api/cut/passes', methods=['GET', 'POST'])
+def cut_passes_route():
+    """Multiple passes per blade. Body: {"enabled": bool, "passes": [{cut_mm, cut_mode,
+    plunge_vel_mm_s, plunge_dwell_s, plunge_z_mm, sweep_up_vel_mm_s, sweep_down_vel_mm_s,
+    spark_vel_mm_s}, ...]}. Applies from the next blade (a blade already being ground
+    keeps the passes it started with)."""
+    if request.method == 'POST':
+        data = request.json or {}
+        try:
+            en = bool(data.get('enabled', scan_settings.get('multi_pass')))
+            raw = data.get('passes', scan_settings.get('passes') or [])
+            if not isinstance(raw, list):
+                raise ValueError('passes must be a list')
+            lo, hi = PASS_LIMITS['n']
+            if en and not (lo <= len(raw) <= hi):
+                raise ValueError(f'use {lo}-{hi} passes (one pass = turn multiple passes off)')
+            if len(raw) > hi:
+                raise ValueError(f'at most {hi} passes')
+            clean = [_check_pass(c or {}, i + 1) for i, c in enumerate(raw)]
+        except (TypeError, ValueError) as e:
+            return jsonify({'success': False, 'message': str(e)}), 400
+        scan_settings['multi_pass'] = en
+        scan_settings['passes'] = clean
+        _save_scan_settings()
+        tot = sum(c['cut_mm'] for c in clean)
+        parts = ' + '.join('%.2f' % c['cut_mm'] for c in clean)
+        msg = (f"{len(clean)} passes ({parts} = {tot:.2f} mm) — from the next blade" if en
+               else 'Multiple passes off — one pass with the Cutting motion settings')
+        print(f"🔁 {msg}")
+        return jsonify({'success': True, 'message': msg, 'enabled': en, 'passes': clean})
+    return jsonify({'success': True, 'enabled': bool(scan_settings.get('multi_pass')),
+                    'passes': scan_settings.get('passes') or [],
+                    'state': {str(k): {kk: v.get(kk) for kk in ('final_target', 'k', 'next_k', 'repeat', 'history')}
+                              for k, v in pass_state.items()}})
 
 
 @app.route('/api/scan/calibration', methods=['GET', 'POST'])
@@ -7368,6 +7792,172 @@ def scan_calibration_route():
     return jsonify({'success': True, 'current_grinder_id': current_grinder_id,
                     'calibrations': calib_store.as_dict(),
                     'current': _asdict(calib_store.get(current_grinder_id))})
+
+
+# ── Camera angle from the 5-hole target plate (blade_angle.py) ─────────────────
+# The dashboard's 🎯 button: measure the plate on the CURRENT camera frames with
+# blade_angle.py's own detection (frames are already rotated ccw90 by the capture
+# thread, exactly like blade_angle.FRAME_ROTATION), and write the camera angle of
+# the current grinder's calibration.
+#
+# Conventions:
+#   blade_angle  : plate angle phi = direction of the plate's +X axis (handle -> tip)
+#                  on screen, counter-clockwise, 0 = pointing right (image y UP)
+#   calibration  : angle_deg t = direction robot +X (along the blade, REG 134)
+#                  moves on screen, image y DOWN: robot +X = (sin t, cos t),
+#                  0 = straight down, also counter-clockwise on screen
+#   so with the plate's +X along robot +X:  t = phi + 90
+# The plate can be mounted another way: 'plate_mount' says which plate axis points
+# along robot +X ('+X', '-X', '+Y', '-Y'); a +/-Y mount uses the normal/mirrored
+# view blade_angle detects. 'plate_offset_deg' adds a fixed correction.
+try:
+    import blade_angle as _plate
+    _plate_import_error = None
+except Exception as _e:                      # missing file / missing package: button reports it
+    _plate, _plate_import_error = None, str(_e)
+PLATE_FRAMES = 10                 # fresh frames averaged per measurement
+PLATE_MAX_STD_DEG = 0.3           # frame-to-frame scatter above this: not applied
+PLATE_MIN_FRAMES = 3
+plate_last = {}                   # last result (for the dashboard pop-up)
+
+
+def _plate_to_calib_angle(phi_deg, mirrored, mount='+X', offset_deg=0.0):
+    a = math.radians(phi_deg)
+    px = np.array([math.cos(a), math.sin(a)])                     # plate +X, image y up
+    py = np.array([math.sin(a), -math.cos(a)]) if mirrored else np.array([-math.sin(a), math.cos(a)])
+    ex = {'+X': px, '-X': -px, '+Y': py, '-Y': -py}[mount]        # robot +X on screen (y up)
+    t = math.degrees(math.atan2(ex[0], -ex[1])) + float(offset_deg)
+    return (t + 180.0) % 360.0 - 180.0
+
+
+def _plate_measure(frames):
+    """blade_angle.measure(), but frames are grouped by WHICH holes were used, not by
+    the order they came out in. (The order follows hole size, and the five holes are
+    the same size, so camera noise reshuffles it and measure() discarded most frames.)
+    Returns (result, std_deg, n_frames) like measure(), or None."""
+    dets = []
+    for fr in frames:
+        r, _bw = _plate.detect(fr)
+        if r:
+            dets.append(r)
+    if not dets:
+        return None
+    groups = {}
+    for r in dets:
+        groups.setdefault((r['mirrored'], tuple(sorted(r['ids']))), []).append(r)
+    key, rs = max(groups.items(), key=lambda kv: (len(kv[1]), len(kv[0][1])))
+    A = np.mean([r['A'] for r in rs], axis=0)
+    cov = np.mean([r['cov'] for r in rs], axis=0)
+    out = _plate.analyse(A, cov, key[0])
+    out.update({'mirrored': key[0], 'ids': list(key[1]),
+                'err_mm': float(np.mean([r['err_mm'] for r in rs])),
+                'centre': tuple(np.mean([r['centre'] for r in rs], axis=0))})
+    std = float(np.std([_plate.wrap180(r['angle'] - out['angle']) for r in rs]))
+    return out, std, len(rs)
+
+
+def _plate_overlay_b64(frame, res_detect):
+    import base64
+    img = _plate.draw(frame if frame.ndim == 2 else cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), res_detect)
+    h, w = img.shape[:2]
+    if w > 900:
+        img = cv2.resize(img, (900, int(h * 900 / w)))
+    ok, buf = cv2.imencode('.jpg', img, [cv2.IMWRITE_JPEG_QUALITY, 80])
+    return ('data:image/jpeg;base64,' + base64.b64encode(buf.tobytes()).decode()) if ok else None
+
+
+@app.route('/api/calibration/plate', methods=['GET'])
+def plate_calibration_get():
+    return jsonify({'success': True, 'mount': scan_settings.get('plate_mount', '+X'),
+                    'offset_deg': float(scan_settings.get('plate_offset_deg', 0.0)),
+                    'available': _plate is not None, 'import_error': _plate_import_error,
+                    'last': {k: v for k, v in plate_last.items() if k != 'overlay'} or None})
+
+
+@app.route('/api/calibration/plate', methods=['POST'])
+def plate_calibration_run():
+    """Measure the target plate on fresh frames; write the camera angle (and, on
+    request, px/mm) of the CURRENT grinder. Body: {apply, apply_ppm, mount, offset_deg}."""
+    global plate_last
+    data = request.json or {}
+    if _plate is None:
+        return jsonify({'success': False, 'message': f'blade_angle.py could not be loaded: '
+                                                     f'{_plate_import_error}'}), 500
+    if 'mount' in data or 'offset_deg' in data:
+        mount = str(data.get('mount', scan_settings.get('plate_mount', '+X')))
+        if mount not in ('+X', '-X', '+Y', '-Y'):
+            return jsonify({'success': False, 'message': f'bad mount {mount}'}), 400
+        scan_settings['plate_mount'] = mount
+        scan_settings['plate_offset_deg'] = float(data.get('offset_deg', scan_settings.get('plate_offset_deg', 0.0)))
+        _save_scan_settings()
+    mount = scan_settings.get('plate_mount', '+X')
+    offset = float(scan_settings.get('plate_offset_deg', 0.0))
+    apply = bool(data.get('apply', True))
+    apply_ppm = bool(data.get('apply_ppm', False))
+    if (apply or apply_ppm) and scan_state.get('robot_state') in (
+            _SC.SCAN_STATE_SCANNING, _SC.SCAN_STATE_DONE, _SC.SCAN_STATE_GRINDING):
+        return jsonify({'success': False, 'message': 'Robot is scanning/grinding — calibrate between blades'}), 409
+    if not camera_active:
+        return jsonify({'success': False, 'message': 'Camera is not running — start the camera first'}), 400
+    gid = current_grinder_id
+    frames = _grab_fresh_frames(PLATE_FRAMES, time.time(), timeout=PLATE_FRAMES / 5.0 + 3.0)
+    if not frames:
+        return jsonify({'success': False, 'message': 'No fresh camera frames'}), 500
+    try:
+        m = _plate_measure(frames)
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        return jsonify({'success': False, 'message': f'plate detection error: {e}'}), 500
+    det, _bw = _plate.detect(frames[-1])
+    overlay = _plate_overlay_b64(frames[-1], det)
+    if m is None:
+        plate_last = {'ok': False, 't': time.time(), 'grinder_id': gid, 'overlay': overlay}
+        return jsonify({'success': False, 'overlay': overlay,
+                        'message': 'Target plate not found (or hole match ambiguous) — need at least 3 holes '
+                                   'fully in view, in focus, plate darker than the holes'})
+    res, std, n = m
+    _o = calib_store.get(gid)                # a COPY: set() below changes the stored object in place
+    old = blade_scan.CameraCalib(_o.px_per_mm, _o.angle_deg, _o.flip_lateral)
+    new_angle = _plate_to_calib_angle(res['angle'], res['mirrored'], mount, offset)
+    warnings = []
+    if n < PLATE_MIN_FRAMES:
+        warnings.append(f'plate found in only {n} of {len(frames)} frames')
+    if std > PLATE_MAX_STD_DEG:
+        warnings.append(f'angle scatters ±{std:.3f}° between frames (vibration? blur?)')
+    tilt = max(res['hole_tilt'], res['pat_tilt'])
+    if tilt > _plate.TILT_WARN_DEG:
+        warnings.append(f'camera/plate tilted {tilt:.1f}° — consider squaring it up')
+    if len(res['ids']) == 3:
+        warnings.append('only 3 holes in view: no cross-check of the hole match')
+    trustworthy = n >= PLATE_MIN_FRAMES and std <= PLATE_MAX_STD_DEG
+    applied = []
+    if trustworthy and (apply or apply_ppm):
+        c = calib_store.set(gid, angle_deg=round(new_angle, 4) if apply else None,
+                            px_per_mm=round(float(res['scale']), 4) if apply_ppm else None)
+        applied = (['angle'] if apply else []) + (['px_per_mm'] if apply_ppm else [])
+        try:
+            _push_scan_settings()        # auto step/pre depend on px/mm
+        except Exception:
+            pass
+        print(f"🎯 Plate calibration grinder {gid}: plate {res['angle']:.3f}° "
+              f"({'mirrored' if res['mirrored'] else 'normal'}, mount {mount}) → camera angle "
+              f"{old.angle_deg:.4f}° → {c.angle_deg:.4f}°"
+              + (f", px/mm {old.px_per_mm:.4f} → {c.px_per_mm:.4f}" if apply_ppm else ''))
+    elif apply or apply_ppm:
+        warnings.insert(0, 'NOT applied — the measurement is not steady enough')
+    out = {'ok': True, 't': time.time(), 'grinder_id': gid,
+           'plate_angle_deg': round(res['angle'], 4), 'std_deg': round(std, 4), 'frames': n,
+           'frames_grabbed': len(frames), 'holes': [_plate.HOLE_NAMES[i] for i in res['ids']],
+           'mirrored': bool(res['mirrored']), 'fit_err_mm': round(res['err_mm'], 4),
+           'scale_px_per_mm': round(float(res['scale']), 4),
+           'tilt_holes_deg': round(res['hole_tilt'], 2), 'tilt_pattern_deg': round(res['pat_tilt'], 2),
+           'mount': mount, 'offset_deg': offset, 'camera_angle_deg': round(new_angle, 4),
+           'old': _asdict(old), 'new': _asdict(calib_store.get(gid)), 'applied': applied,
+           'warnings': warnings}
+    plate_last = dict(out, overlay=overlay)
+    msg = (f"Grinder {gid}: camera angle {old.angle_deg:.3f}° → {new_angle:.3f}°" if 'angle' in applied
+           else f"Grinder {gid}: plate measured, camera angle would be {new_angle:.3f}° (not applied)")
+    return jsonify(dict(out, success=True, message=msg, overlay=overlay))
 
 
 @app.route('/api/axis_map', methods=['GET', 'POST'])
@@ -7437,11 +8027,24 @@ def scan_refit_route():
                      'coverage': round(float(np.isfinite(prof['V']).mean()), 4),
                      'geometry': sess.geom, 'refit_of': path})
         pu, pv = blade_scan.profile_for_plot(prof['U'], prof['V'])
+        # keep the operator's valley picks when the re-fit finds the same valleys
+        old = scan_plan or {}
+        old_skip = [v['i'] for v in (old.get('valleys') or []) if v.get('grind') and v.get('selected', True) is False]
+        if old_skip and plan.get('ok'):
+            if len(old.get('valleys') or []) == len(plan['valleys']):
+                for v in plan['valleys']:
+                    if v['i'] in old_skip and v.get('grind'):
+                        v['selected'] = False
+            else:
+                plan.setdefault('warnings', []).append(
+                    f"Re-fit found {len(plan['valleys'])} valleys (was {len(old['valleys'])}) — "
+                    f"the valley selection was reset to all; pick again")
         with scan_lock:
             scan_plan = plan
             scan_profile_plot = {'u': pu, 'v': pv}
+            held = scan_state.get('phase') == 'review'
             scan_state.update({'message': 'Re-fit: ' + plan.get('message', ''),
-                               'phase': 'ready' if plan.get('ok') else 'failed',
+                               'phase': 'review' if held else ('ready' if plan.get('ok') else 'failed'),
                                'warnings': plan.get('warnings', [])})
         return jsonify({'success': bool(plan.get('ok')), 'message': plan.get('message'),
                         'plan': _plan_summary()})
@@ -7465,6 +8068,7 @@ if __name__=='__main__':
     print("   REG 171:     AXIS_MAP (PC→Robot, bit0 swap X/Y, bit1 -along, bit2 -lateral)")
     print("   REG 172-174: POS_X_HI / POS_Y_HI / POS_FORMAT (Robot→PC, 32-bit X/Y when 174 = 2)")
     print("   REG 175-181: CUT_MODE / PLUNGE_VEL / DWELL / Z / SWEEP UP / DOWN / SPARK (PC→Robot, read every cut)")
+    print("   REG 194/195: PASS_NUM (Robot→PC) / PASS_MORE (PC→Robot) — multiple passes per blade")
     print("   REG 182-185: speeds the last cut used: UP / DOWN / SPARK / FEED (Robot→PC)")
     print(f"   Scan: {'ENABLED' if scan_settings.get('enabled') else 'disabled'} | "
           f"calibration file: camera_calibration.json "

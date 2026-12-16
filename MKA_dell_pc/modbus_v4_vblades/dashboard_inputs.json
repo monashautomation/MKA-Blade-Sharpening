@@ -1,0 +1,29 @@
+{
+ "values": {
+  "robotIP": "192.168.100.138",
+  "robotPort": "502",
+  "unitID": "1",
+  "dbBladeID": "",
+  "bayID": "1",
+  "grinderID": "1",
+  "angle": "30",
+  "depth": "1.25",
+  "length": "360",
+  "configVersion": "1",
+  "bladeType": "straight",
+  "vAngle": "0.8",
+  "vLen1": "180",
+  "vInvert": false,
+  "updateInterval": "400",
+  "detectionX": "2.5",
+  "detectionY": "1.8",
+  "detectionStatus": "0",
+  "dbDepth1": "",
+  "dbDepth2": "",
+  "dbThickness": "",
+  "dbTipAngle": "",
+  "dbReachAngle": "",
+  "dbDepthOfCut": ""
+ },
+ "rev": 30
+}
