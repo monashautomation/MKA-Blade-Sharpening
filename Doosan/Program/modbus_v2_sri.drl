@@ -362,7 +362,7 @@ def measure_length():
     set_digital_output(1, ON)
     blade_lefttt, sol = get_current_posx(ref=World_2)
     tp_log(str(blade_lefttt))
-    wait(1)
+    wait(0.5)
     amovel(posx(-400,0,0,0,0,0), vel=30, acc=10, mod=DR_MV_MOD_REL, ref=World_2)
     while (get_digital_input(1) == 0):
         wait(0.01)
@@ -595,7 +595,7 @@ def grind_v1():
                         tp_log("0 depth cut")
                     safe_movel(posx(delta_neg_y), vel=400, acc=200, ref=grind_coord, mod=DR_MV_MOD_REL)
                     safe_movel(posx(start_cut_pos), vel=400, acc=200, ref=grind_coord)
-                    wait(1)
+                    wait(0.5)
                     publish_pos()                               # PC computes the next move from here
                     set_modbus_slave(REG_GRIND, 0)
                     wait(0.5)
@@ -703,12 +703,11 @@ def grind_v2():
                     # --- DIAGNOSTIC: capture arm reference position before cutting (actual vs commanded travel) ---
                     diag_ref, diag_sol = get_current_posx(ref=grind_coord)
                     approach_frame_start = add_pose(diag_ref, delta_x)
-                    wait(5)
                     safe_movel(posx(approach_frame_start), vel=250, acc=100, ref=grind_coord)
                     if get_modbus_slave(REG_CUT_MODE) == CUT_DIRECT:
                         direct_cut(approach_frame_start, val_y, depth, detection_depth, diag_ref, move_range / 2)
                         safe_movel(posx(approach_frame_start), vel=400, acc=200, ref=grind_coord)
-                        wait(1)
+                        wait(0.5)
                         publish_pos()                           # PC computes the next move from here
                         set_modbus_slave(REG_GRIND, 0)
                         wait(0.5)
