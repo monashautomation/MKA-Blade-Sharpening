@@ -1399,7 +1399,7 @@
         .status-label{font-size:10px;font-weight:500;text-transform:uppercase;letter-spacing:.05em;color:var(--muted-foreground);margin-bottom:6px}
         .status-value{font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:500;display:flex;align-items:center}
         .main-grid{flex:1;display:grid;grid-template-columns:4fr 1.15fr;gap:24px;min-height:0}
-        .left-grid{display:grid;grid-template-columns:2fr 2fr;gap:24px;overflow-y:auto;padding-right:10px;min-height:0}
+        .left-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(max(290px,calc((100% - 48px) / 3)),1fr));gap:24px;overflow-y:auto;padding-right:10px;min-height:0}
         /* Right column: camera pinned at top, log fills the rest and scrolls internally */
         .right-col{display:flex;flex-direction:column;gap:24px;min-height:0}
         .right-col .camera-panel{flex:none}
@@ -1440,24 +1440,24 @@
         #cameraWrap #cameraFeed{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
         #cameraWrap #cameraPlaceholder{position:absolute;inset:0}
         @media(max-width:700px){.left-grid{grid-template-columns:1fr}}
-        /* Wide screens: three columns. Top row = Connection | Blade Configuration | Grinding
-           Loop Control; Detection Data runs full width with its three sections side by side
-           (same column lines), so it is ~600 px tall instead of ~1050; Blade Scan below. */
-        @media(min-width:1600px){
-            .left-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
-            .left-grid>.lg-conn{order:1}
-            .left-grid>.lg-blade{order:2}
-            .left-grid>.lg-loop{order:3}
-            .left-grid>.lg-det{order:4;grid-column:1/-1}
-            .left-grid>.scan-panel{order:5}
-            .lg-det .det-body{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;align-items:start}
-            .lg-det .det-body>*{margin:0 !important}
-            .lg-det .det-body>*:not(.inspection-panel){border-top:none !important;padding-top:0 !important}
-            /* loop buttons in a third-width column: no wrapped labels; if all three
-               don't fit on one line, STOP takes its own full-width line */
-            .lg-loop .control-panel{flex-wrap:wrap}
-            .lg-loop .control-panel .btn{flex:1 1 0;min-width:max-content;padding-left:12px;padding-right:12px;white-space:nowrap}
-        }
+        /* Layout: one row of Connection Settings (with Grinding Loop Control) | Blade
+           Configuration | Grinder Tip & Inspection (its two parts stacked); Blade Scan below,
+           full width. The row drops to two columns, then one, when a column would be
+           narrower than ~290 px. */
+        .lg-det .det-body{display:flex;flex-direction:column;gap:16px}
+        .lg-det .det-body>*{margin:0 !important}
+        .conn-loop{margin-top:18px;padding-top:14px;border-top:1px solid var(--border)}
+        .conn-sub{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--muted-foreground);margin-bottom:10px}
+        .conn-loop .control-panel{flex-wrap:wrap}
+        .prog-state{font-family:'JetBrains Mono',monospace;font-size:10px;letter-spacing:.04em;padding:3px 8px;border-radius:999px;
+                    border:1px solid var(--border);color:var(--muted-foreground);text-transform:none;font-weight:600}
+        .prog-state.run{color:hsl(142 74% 70%);border-color:hsl(142 70% 40%);background:hsl(142 70% 40%/.15)}
+        .prog-state.hold{color:hsl(38 92% 70%);border-color:hsl(38 92% 45%);background:hsl(38 92% 50%/.12)}
+        .prog-state.off{color:hsl(0 84% 70%);border-color:hsl(0 84% 45%)}
+        .prog-info{font-size:10px;line-height:1.55;color:var(--muted-foreground);margin:-2px 0 8px;word-break:break-word}
+        .prog-info b{color:var(--foreground);font-weight:600}
+        .prog-info .err{color:hsl(38 92% 70%)}
+        .conn-loop .control-panel .btn{flex:1 1 0;min-width:max-content;padding-left:12px;padding-right:12px;white-space:nowrap}
         .panel{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:24px;position:relative;box-shadow:0 1px 0 0 hsl(0 0% 20%) inset,0 4px 6px -1px hsl(0 0% 0%/.4)}
         .panel-title{font-size:14px;font-weight:800;letter-spacing:-.01em;margin-bottom:20px;padding-bottom:12px;border-bottom:1px solid var(--border)}
         .form-group{margin-bottom:16px}
@@ -1517,6 +1517,24 @@
         .db-blade-badge.error{background:hsl(0 62.8% 30.6%/.15);border:1px solid hsl(0 62.8% 30.6%/.4);color:hsl(0 84% 60%)}
         .db-extra-fields{display:none;margin-top:12px;padding-top:12px;border-top:1px solid var(--border)}
         .db-extra-fields.visible{display:block}
+        .bs-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;margin:10px 0}
+        .bs-grid label{font-size:11px;color:var(--muted-foreground);display:flex;flex-direction:column;gap:4px}
+        .bs-grid label .bs-tag{font-size:9px;letter-spacing:.05em;text-transform:uppercase;color:hsl(210 90% 70%);margin-left:6px}
+        .bs-grid .form-input{padding:7px 10px}
+        .bs-grid .form-input[readonly]{opacity:.75}
+        .bs-state{font-size:12px;padding:8px 10px;border-radius:8px;border:1px solid var(--border);color:var(--muted-foreground)}
+        .bs-state.new{border-color:hsl(142 70% 40%);color:hsl(142 74% 72%)}
+        .bs-state.exists{border-color:hsl(38 92% 45%);color:hsl(38 92% 72%)}
+        .bs-state.err{border-color:hsl(0 84% 45%);color:hsl(0 84% 72%)}
+        .bs-note{font-size:10px;line-height:1.5;color:var(--muted-foreground)}
+        /* Blade Configuration: compact, three fields a row */
+        .form-row.three{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+        .bc .form-group{margin-bottom:10px}
+        .bc .form-label{margin-bottom:4px;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        .bc .form-input{padding:8px 10px}
+        .bc .db-lookup-section{padding:10px;margin-bottom:12px}
+        .bc .db-lookup-row{align-items:center}
+        .bc-hint{display:flex;gap:10px;align-items:baseline;font-size:10px;line-height:1.5;color:var(--muted-foreground);margin:-2px 0 6px}
         .db-field-readonly .form-input{opacity:.7;cursor:default;color:hsl(217 91% 75%)}
         select.form-input{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a1a1aa' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center;padding-right:32px}
         input[type="number"]{-moz-appearance:textfield}
@@ -1668,7 +1686,8 @@
     <div class="main-grid">
         <div class="left-grid">
 
-            <!-- Connection Panel -->
+
+            <!-- Connection Panel (with Grinding Loop Control) -->
             <div class="panel lg-conn">
                 <div class="panel-title">🔌 Connection Settings</div>
                 <div class="form-group"><label class="form-label">Robot IP Address</label><input type="text" id="robotIP" class="form-input" value="192.168.100.138"></div>
@@ -1678,28 +1697,41 @@
                 </div>
                 <button class="btn btn-primary btn-connect" id="connectBtn" onclick="toggleConnection()">CONNECT TO ROBOT</button>
                 <button class="btn btn-info" style="width:100%;margin-top:10px" onclick="openRegMap()">▦ MODBUS REGISTER MAP</button>
+                <div class="conn-loop" id="progBox">
+                    <div class="conn-sub" style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                        <span>🤖 Robot program</span><span class="prog-state" id="progState">—</span>
+                    </div>
+                    <div class="prog-info" id="progInfo">Checking…</div>
+                    <div class="control-panel">
+                        <button class="btn btn-success" id="progRunBtn" onclick="programRun()" disabled title="Send modbus.drl from this PC to the robot and start it">▶ RUN PROGRAM</button>
+                        <button class="btn btn-danger" id="progStopBtn" onclick="programCmd('stop')" disabled>■ STOP PROGRAM</button>
+                    </div>
+                    <div class="control-panel" style="margin-top:6px">
+                        <button class="btn btn-info" id="progPauseBtn" onclick="programPause()" disabled>⏸ PAUSE</button>
+                        <button class="btn btn-info" id="progReleaseBtn" onclick="programCmd('release')" disabled title="Disconnect from the controller so the teach pendant has control again">⏏ RELEASE</button>
+                    </div>
+                </div>
+                <div class="conn-loop">
+                    <div class="conn-sub">⚙️ Grinding Loop Control</div>
+                    <button class="btn btn-info" style="width:100%;margin-bottom:4px" onclick="openLoopWin()" title="Live values of REG 134–143">◉ SHOW LOOP VALUES</button>
+                    <div class="control-panel">
+                        <button class="btn btn-success" onclick="startLoop()" disabled id="startBtn" style="font-size:12px;font-weight:700">🚀 START LOOP</button>
+                        <button class="btn btn-danger"  onclick="stopLoop()"  disabled id="stopBtn" style="font-size:12px">■ STOP</button>
+                    </div>
+                    <div style="margin-top:10px;font-size:11px;color:var(--muted-foreground);text-align:center" id="loopHint">Connect to robot to enable controls</div>
+                </div>
             </div>
 
-            <!-- Grinding Loop Control Panel -->
-            <div class="panel lg-loop">
-                <div class="panel-title">⚙️ Grinding Loop Control</div>
-                <button class="btn btn-info" style="width:100%;margin-bottom:4px" onclick="openLoopWin()">◉ SHOW LOOP VALUES (REG 134–143)</button>
-                <div class="control-panel">
-                    <button class="btn btn-success" onclick="startLoop()" disabled id="startBtn" style="font-size:12px;font-weight:700">🚀 START LOOP</button>
-                    <button class="btn btn-info"    onclick="sendGrindStart()" disabled id="grindStartBtn" style="font-size:12px">⚙ GRIND START</button>
-                    <button class="btn btn-danger"  onclick="stopLoop()"  disabled id="stopBtn" style="font-size:12px">■ STOP</button>
-                </div>
-                <div style="margin-top:10px;font-size:11px;color:var(--muted-foreground);text-align:center" id="loopHint">Connect to robot to enable controls</div>
-            </div>
 
             <!-- Configuration Panel -->
             <div class="panel lg-blade">
                 <div class="panel-title">📋 Blade Configuration</div>
+                <div class="bc">
                 <div class="db-lookup-section">
-                    <div class="db-lookup-title"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4.03 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4.03 3 9 3s9-1.34 9-3"/></svg>Load from Database</div>
                     <div class="db-lookup-row">
-                        <div class="form-group"><label class="form-label">Blade ID</label><input type="text" id="dbBladeID" class="form-input" placeholder="e.g. BLD-001" style="font-family:'JetBrains Mono',monospace"></div>
-                        <button class="btn btn-primary" onclick="loadBladeFromDB()" id="dbLoadBtn" style="flex-shrink:0;margin-bottom:16px">LOAD</button>
+                        <input type="text" id="dbBladeID" class="form-input" placeholder="Blade ID" title="Fills the fields below from the blade database" style="font-family:'JetBrains Mono',monospace">
+                        <button class="btn btn-primary" onclick="loadBladeFromDB()" id="dbLoadBtn" style="flex-shrink:0;width:auto;padding:9px 12px;font-size:11px">LOAD</button>
+                        <button class="btn btn-info" onclick="openBladeSave()" id="dbSaveBtn" style="flex-shrink:0;width:auto;padding:9px 12px;font-size:11px" title="Save this blade's values to the database (new or existing ID)">SAVE</button>
                     </div>
                     <div id="dbStatus" style="display:none"></div>
                     <div class="db-extra-fields" id="dbExtraFields">
@@ -1709,88 +1741,47 @@
                         <div class="form-row db-field-readonly"><div class="form-group"><label class="form-label">Reach Angle (°)</label><input type="text" class="form-input" id="dbReachAngle" readonly></div><div class="form-group"><label class="form-label">Depth of Cut (mm)</label><input type="text" class="form-input" id="dbDepthOfCut" readonly></div></div>
                     </div>
                 </div>
-                <div class="form-row"><div class="form-group"><label class="form-label">Bay ID</label><input type="number" id="bayID" class="form-input" value="5"></div><div class="form-group"><label class="form-label">Grinder ID</label><input type="number" id="grinderID" class="form-input" value="2"></div></div>
-                <div class="form-row"><div class="form-group"><label class="form-label">Angle (°)</label><input type="number" step="0.1" id="angle" class="form-input" value="45.5"></div><div class="form-group"><label class="form-label">Depth (mm)</label><input type="number" step="0.01" id="depth" class="form-input" value="1.25"></div></div>
-                <div class="form-row"><div class="form-group"><label class="form-label">Length (mm)</label><input type="number" id="length" class="form-input" value="150"></div><div class="form-group"><label class="form-label">Config Ver.</label><input type="number" id="configVersion" class="form-input" value="1"></div></div>
-                <!-- V-edge blades: two straight halves meeting at a raised V point (REG 172-175) -->
-                <div class="form-row">
+                <div class="form-row three">
+                    <div class="form-group"><label class="form-label">Bay ID</label><input type="number" id="bayID" class="form-input" value="5"></div>
+                    <div class="form-group"><label class="form-label">Grinder ID</label><input type="number" id="grinderID" class="form-input" value="2"></div>
+                    <div class="form-group"><label class="form-label">Config Ver.</label><input type="number" id="configVersion" class="form-input" value="1"></div>
+                </div>
+                <div class="form-row three">
+                    <div class="form-group"><label class="form-label">Angle (°)</label><input type="number" step="0.1" id="angle" class="form-input" value="45.5"></div>
+                    <div class="form-group"><label class="form-label">Depth (mm)</label><input type="number" step="0.01" id="depth" class="form-input" value="1.25"></div>
+                    <div class="form-group"><label class="form-label">Length (mm)</label><input type="number" id="length" class="form-input" value="150"></div>
+                </div>
+                <!-- V-edge blades: two straight halves meeting at a raised V point (REG 186-193) -->
+                <div class="form-row three">
                     <div class="form-group"><label class="form-label">Blade edge</label>
                         <select id="bladeType" class="form-input" onchange="vToggle()">
                             <option value="straight">Straight</option>
-                            <option value="v">V-edge (raised V point)</option>
+                            <option value="v">V-edge</option>
                         </select></div>
-                    <div class="form-group v-only" style="display:none"><label class="form-label">V angle per side (°)</label><input type="number" step="0.1" min="0" max="15" id="vAngle" class="form-input" value="3"></div>
+                    <div class="form-group v-only" style="display:none"><label class="form-label" title="How far each side tilts from straight">V angle/side (°)</label><input type="number" step="0.1" min="0" max="15" id="vAngle" class="form-input" value="3"></div>
+                    <div class="form-group v-only" style="display:none"><label class="form-label" title="Along the teeth from the end ground first. 0 = find it with a straight scan first">V point (mm)</label><input type="number" step="0.5" min="0" id="vLen1" class="form-input" value="0"></div>
                 </div>
-                <div class="form-row v-only" style="display:none">
-                    <div class="form-group"><label class="form-label">Start end → V point (mm, 0 = find it)</label><input type="number" step="0.5" min="0" id="vLen1" class="form-input" value="0"></div>
-                    <div class="form-group"><label class="form-label">&nbsp;</label><label class="scan-check" style="margin-top:10px"><input type="checkbox" id="vInvert"> Invert V turn direction</label></div>
+                <div class="bc-hint v-only" style="display:none">
+                    <label class="scan-check" style="margin:0;white-space:nowrap"><input type="checkbox" id="vInvert"> Invert V turn</label>
+                    <span>V point 0 = found by a straight scan first. Invert only if the scan says the blade turned the wrong way.</span>
                 </div>
-                <div class="v-only" style="display:none;font-size:10px;color:var(--muted-foreground);line-height:1.6;margin:-6px 0 8px">
-                    Angle = how far each side tilts from straight. Leave the length at <b>0</b> and the robot first
-                    does a normal straight scan; the PC finds the V point from the tooth tips (and checks the angle),
-                    then the two turned halves are scanned and ground. Or enter the length, measured along the teeth
-                    from the <b>end that is ground first</b>, to skip that scan.
-                    Tick <i>Invert</i> only if the scan reports that the blade was turned the wrong way.
                 </div>
-                <button class="btn btn-primary" style="width:100%;margin-top:8px" onclick="sendConfiguration()" disabled id="configBtn">SEND CONFIGURATION (REG 128–133)</button>
+                <button class="btn btn-primary" style="width:100%;margin-top:8px" onclick="sendConfiguration()" disabled id="configBtn" title="Writes REG 128–133 and the V-blade registers">SEND CONFIGURATION</button>
             </div>
 
-            <!-- Detection Panel -->
+
+            <!-- Grinder Tip & Inspection (third column, next to Blade Configuration) -->
             <div class="panel lg-det">
-                <div class="panel-title">📍 Detection Data</div>
+                <div class="panel-title">🎯 Grinder Tip &amp; Inspection</div>
                 <div class="det-body">
-                <div style="margin-bottom:14px">
-                    <div style="font-size:11px;color:var(--muted-foreground);text-transform:uppercase;letter-spacing:1px;margin-bottom:8px">Manual Input</div>
-                    <div class="form-row">
-                        <div class="form-group"><label class="form-label">X (mm) — REG 134</label><input type="number" step="0.1" id="detectionX" class="form-input" value="2.5"></div>
-                        <div class="form-group"><label class="form-label">Y (mm) — REG 135</label><input type="number" step="0.1" id="detectionY" class="form-input" value="1.8"></div>
-                    </div>
-                    <div class="form-group"><label class="form-label">Status — REG 136</label>
-                        <select id="detectionStatus" class="form-input">
-                            <option value="0">0 – No teeth detected</option>
-                            <option value="1" selected>1 – Teeth OK</option>
-                            <option value="2">2 – Error</option>
-                        </select>
-                    </div>
-                    <div class="control-panel" style="margin-top:8px"><button class="btn btn-primary" onclick="sendDetection()" disabled id="detectionBtn">WRITE REGISTERS</button></div>
-                </div>
-                <div style="border-top:1px solid var(--border);padding-top:14px">
-                    <div style="font-size:11px;color:var(--muted-foreground);text-transform:uppercase;letter-spacing:1px;margin-bottom:8px">🤖 Auto-Detection</div>
-                    <div class="form-group"><label class="form-label">Calibration (px/mm)</label><input type="number" step="0.01" id="calibration" class="form-input" value="76.812"></div>
-                    <div class="form-group" style="margin-top:4px">
-                        <label class="form-label">
-                            Tooth Pitch (mm)
-                            <span style="font-size:9px;font-weight:400;color:var(--muted-foreground);margin-left:6px">
-                                from datasheet · 0 = disabled (raw mode)
-                            </span>
-                        </label>
-                        <div style="display:flex;gap:8px;align-items:center">
-                            <input type="number" step="0.01" id="pitchMm" class="form-input" value="0" min="0"
-                                   placeholder="0 = raw detection"
-                                   style="font-family:'JetBrains Mono',monospace">
-                            <button class="btn btn-primary" onclick="updatePitch()"
-                                    style="flex-shrink:0;white-space:nowrap;padding:10px 14px">SET</button>
-                        </div>
-                        <div id="pitchStatus"
-                             style="font-size:10px;color:var(--muted-foreground);margin-top:5px;
-                                    font-family:'JetBrains Mono',monospace">
-                            Sine-fit: DISABLED
-                        </div>
-                    </div>
-
-                    <div class="form-group"><label class="form-label">Auto-detect interval (ms)</label><input type="number" step="100" id="updateInterval" class="form-input" value="1000" min="100"></div>
-                    <div class="control-panel">
-                        <button class="btn btn-primary" onclick="runDetection()"  disabled id="analyzeBtn">DETECT</button>
-                        <button class="btn btn-success" onclick="detectAndSend()" disabled id="autoSendBtn">DETECT & WRITE</button>
-                    </div>
-                    <div class="control-panel" style="margin-top:8px">
-                        <button class="btn btn-success" onclick="toggleContinuousUpdate()" disabled id="continuousBtn" style="display:none">AUTO-DETECT LOOP</button>
-                        <button class="btn btn-warning" onclick="updateGrinderPosition()"  disabled id="updateGrinderBtn">📍 SET GRINDER</button>
-                    </div>
-
+                <div>
                     <!-- ── Grinder tip: averaged + manual entry ── -->
-                    <div class="grinder-tip-section">
+                    <div class="grinder-tip-section" style="margin-top:0;padding-top:0;border-top:none">
                         <div class="grinder-tip-title">🎯 Grinder Tip Position</div>
+                        <div style="font-size:10px;color:var(--muted-foreground);line-height:1.5;margin-bottom:8px">
+                            Where the wheel tip is in the camera picture, for the grinder in use. Every scan
+                            measures the blade from here — set it again if the camera or the wheel moves.
+                        </div>
                         <div class="control-panel" style="margin-top:0">
                             <button class="btn btn-info" onclick="setGrinderAverage()" disabled id="grinderAvgBtn">📊 SET GRINDER (AVG 2s)</button>
                         </div>
@@ -1803,13 +1794,12 @@
                         </div>
                     </div>
 
-                    <div id="detectionResult" style="margin-top:10px;font-size:12px;color:var(--muted-foreground);text-align:center;min-height:20px"></div>
                     <div id="grinderInfo"    style="margin-top:5px;font-size:11px;color:var(--muted-foreground);text-align:center">Grinder: Not set</div>
                 </div>
 
                 <!-- ── Calibration Inspection Panel (REG 141/142) ── -->
                 <div class="inspection-panel" id="inspectionPanel">
-                    <div class="inspection-panel-title">🔬 Calibration Inspection — REG 141 / 142</div>
+                    <div class="inspection-panel-title" title="REG 141 / 142">🔬 Calibration Inspection</div>
 
                     <!-- Live readout (visible while recording) -->
                     <div class="insp-live" id="inspLive" style="display:none;grid-template-columns:1fr 1fr 1fr 1fr">
@@ -2317,6 +2307,27 @@
 </div>
 
 <!-- Camera angle from the target plate (blade_angle.py) -->
+<div id="bladeSaveOverlay" class="modal-overlay" style="display:none" onclick="if(event.target===this)closeBladeSave()">
+    <div class="modal" style="max-width:560px">
+        <div class="modal-header">
+            <div class="modal-title">💾 Save blade to the database</div>
+            <button class="modal-close" onclick="closeBladeSave()" title="Close">✕</button>
+        </div>
+        <div class="modal-body">
+            <div class="form-group" style="margin-bottom:8px"><label class="form-label">Blade ID</label>
+                <input type="text" id="bsId" class="form-input" style="font-family:'JetBrains Mono',monospace" oninput="bsCheckSoon()"></div>
+            <div id="bsState" class="bs-state">Reading the database…</div>
+            <div id="bsFields" class="bs-grid"></div>
+            <div class="bs-note">Fields marked <b>panel</b> come from that Blade Configuration field — change them there.
+                Only columns your <code>blades</code> table has are shown and saved. The database is copied to
+                <code>blade_database.backup.sqlite</code> before every save.</div>
+            <div class="control-panel" style="margin-top:12px">
+                <button class="btn btn-success" id="bsSaveBtn" onclick="saveBladeToDb()" disabled>💾 SAVE TO DATABASE</button>
+                <button class="btn btn-info" onclick="closeBladeSave()">CANCEL</button>
+            </div>
+        </div>
+    </div>
+</div>
 <div id="plateCalOverlay" class="modal-overlay" style="display:none" onclick="if(event.target===this)closePlateCal()">
     <div class="modal" style="max-width:640px">
         <div class="modal-header">
@@ -2518,9 +2529,9 @@
 
     // Buttons that change the machine → disabled for viewers. NOT in this list:
     // estopBtn (always live) and cameraFsBtn (local view-only feature).
-    const CONTROL_BTN_IDS = ['connectBtn','startBtn','grindStartBtn','stopBtn','clearEstopBtn',
-        'dbLoadBtn','configBtn','detectionBtn','analyzeBtn','autoSendBtn','continuousBtn',
-        'updateGrinderBtn','grinderAvgBtn','grinderManualBtn','inspToggleBtn','gridSelG1','gridSelG2',
+    const CONTROL_BTN_IDS = ['connectBtn','startBtn','stopBtn','clearEstopBtn',
+        'dbLoadBtn','dbSaveBtn','configBtn',
+        'grinderAvgBtn','grinderManualBtn','inspToggleBtn','gridSelG1','gridSelG2',
         'plateCalBtn','scanSaveBtn','calSaveBtn','scanRefitBtn','scanClearBtn','axSaveBtn','cutSaveBtn',
         'spdUpRange','spdUp','spdDownRange','spdDown','spdSparkRange','spdSpark','cutVelRange','cutVel'];
 
@@ -2535,6 +2546,9 @@
         if(!isController){
             // Hard-disable control buttons for viewers (server also enforces).
             CONTROL_BTN_IDS.forEach(id=>{const el=document.getElementById(id); if(el) el.disabled=true;});
+        } else {
+            // buttons that work without the robot: back on as soon as this device has control
+            ['dbLoadBtn','dbSaveBtn'].forEach(id=>{const el=document.getElementById(id); if(el) el.disabled=false;});
         }
         // E-STOP: available to everyone whenever the robot is connected.
         const es = document.getElementById('estopBtn');
@@ -2607,8 +2621,7 @@
                 cbtn.className   = 'btn btn-danger btn-connect';
             }
             if(isController){
-                ['detectionBtn','continuousBtn','analyzeBtn','autoSendBtn','updateGrinderBtn',
-                 'startBtn','stopBtn','configBtn','inspToggleBtn','grinderManualBtn']
+                ['startBtn','stopBtn','configBtn','inspToggleBtn','grinderManualBtn']
                     .forEach(id=>{const el=document.getElementById(id); if(el) el.disabled=false;});
             }
             // Register polling (loop state, grinder-ready, blade angle) is read-only,
@@ -2643,7 +2656,7 @@
         if(typeof injectOverlayToggle==='function') injectOverlayToggle();
         if(typeof startOverlayPolling==='function') startOverlayPolling();
         if(isController){
-            ['analyzeBtn','autoSendBtn','updateGrinderBtn','inspToggleBtn','grinderAvgBtn']
+            ['inspToggleBtn','grinderAvgBtn']
                 .forEach(id=>{const el=document.getElementById(id); if(el && connected) el.disabled=false;});
         }
     }
@@ -3094,7 +3107,7 @@
         }
     });
 
-    let connected=false,loopRunning=false,continuousUpdateActive=false;
+    let connected=false,loopRunning=false;
     let updateIntervalId=null,updateCount=0;
     let cameraActive=false,cameraIntervalId=null;
     let frameCount=0,fpsStart=Date.now(),fpsFrameCount=0;
@@ -3105,7 +3118,7 @@
     let _inspRunning      = false;  // true while backend is actively recording
     let _inspResultLogged = false;  // prevents repeated log() after completion
     let _inspLoggedLines  = 0;      // how many event_log lines already written to dashboard
-    let lastDetectedDepthMm = 0;
+
     let lastGrindCycleTs = 0;   // ms of the last GRIND_START we sent (throttles the reject safety-net)
     function getCurrentTime(){return new Date().toLocaleTimeString('en-US',{hour12:false})}
     // Full log history for export. The on-screen list is capped at 150 entries
@@ -3294,13 +3307,8 @@
                 lastGrinderReady=true;                       // ← latch FIRST
                 log('🟢 GRINDER_READY=1 — robot at grinder position, running detection…','success');
                 document.getElementById('grinderReadyOverlay').style.display='block';
-                document.getElementById('grindStartBtn').disabled=false; setStep(3);
+                setStep(3);
                 if(!cameraActive){log('Auto-starting camera (GRINDER_READY triggered)','info');await toggleCamera();}
-                if(continuousUpdateActive){
-                    await waitForCameraReady();
-                    await new Promise(r=>setTimeout(r,600)); // let robot settle + camera stabilize
-                    sendDetectionWithAnalysis();
-                }
             }
             // ── GRINDER_READY falling edge ────────────────────────────────
             if(!r.grinder_ready&&lastGrinderReady){
@@ -3316,22 +3324,9 @@
             if(!r.grind_start&&lastGrindStart){
                 lastGrindStart=false;                        // ← latch FIRST
                 log('✓ Cut complete (robot reset GRIND_START=0)','success');
-                document.getElementById('grindStartBtn').disabled=false; setStep(5);
+                setStep(5);
                 measurePostCut();   // measure just-cut valley depth → REG 150 + log
-                if(continuousUpdateActive&&r.grinder_ready){log('🔍 Running detection for next tooth…','info');setTimeout(()=>sendDetectionWithAnalysis(),200);}
-                else if(!continuousUpdateActive){
-                    // (removed: auto GRIND_START for the next tooth — the PC drives plan cuts)
-                    setTimeout(()=>setStep(loopRunning?3:0),1500);
-                }
-            }
-            else if(!r.grind_start && !lastGrindStart && continuousUpdateActive && r.grinder_ready
-                    && !detectionRunning && (Date.now()-lastGrindCycleTs > 1000)){
-                // Robot reset GRIND_START=0 WITHOUT us catching the rising edge — e.g. it
-                // rejected an off-mean (half-pitch) value without moving. Send a fresh reading
-                // so it re-evaluates (not forced to a full pitch — just a new reading).
-                lastGrindCycleTs = Date.now();
-                log('↻ GRIND_START=0 with no cut — sending a fresh reading','warning');
-                sendDetectionWithAnalysis();
+                setTimeout(()=>setStep(loopRunning?3:0),1500);   // the PC drives the plan cuts
             }
 
             if(r.estop&&!window._estopActive){window._estopActive=true;activateEstopVisual();log('⚠ E-STOP active (detected from register)','error');}
@@ -3356,14 +3351,13 @@
                 if(data.success){
                     connected=true; btn.textContent='DISCONNECT'; btn.className='btn btn-danger btn-connect';
                     document.getElementById('connectionStatus').innerHTML='<span class="indicator connected"></span>CONNECTED';
-                    ['detectionBtn','continuousBtn','analyzeBtn','autoSendBtn','updateGrinderBtn','startBtn','stopBtn','configBtn','estopBtn','inspToggleBtn','grinderManualBtn']
+                    ['startBtn','stopBtn','configBtn','estopBtn','inspToggleBtn','grinderManualBtn']
                         .forEach(id=>{const el=document.getElementById(id);if(el)el.disabled=false;});
                     startRegisterPolling(); startInspectionPolling(); setStep(1); log(data.message,'success');
                 }else log(data.message,'error');
             }catch(e){log(`Connection failed: ${e.message}`,'error')}
             finally{btn.disabled=false}
         }else{
-            if(continuousUpdateActive)toggleContinuousUpdate();
             if(cameraActive)await toggleCamera();
             stopRegisterPolling(); stopInspectionPolling(); btn.disabled=true;
             try{
@@ -3375,7 +3369,7 @@
                 document.getElementById('robotState').textContent='IDLE';
                 document.getElementById('grinderReadyStatus').innerHTML='<span class="indicator disconnected"></span>—';
                 document.getElementById('grindStartStatus').innerHTML='<span class="indicator disconnected"></span>—';
-                ['detectionBtn','continuousBtn','analyzeBtn','autoSendBtn','updateGrinderBtn','startBtn','stopBtn','grindStartBtn','configBtn','estopBtn','clearEstopBtn','inspToggleBtn','grinderAvgBtn','grinderManualBtn']
+                ['startBtn','stopBtn','configBtn','estopBtn','clearEstopBtn','inspToggleBtn','grinderAvgBtn','grinderManualBtn']
                     .forEach(id=>{const el=document.getElementById(id);if(el)el.disabled=true;});
                 document.getElementById('clearEstopBtn').style.display='none';
                 window._estopActive=false; resetEstopVisual(); setStep(0); log(data.message,'warning');
@@ -3470,165 +3464,12 @@
     }
     async function stopLoop(){
         log('■ Sending START=0 — stopping loop','warning');
-        if(continuousUpdateActive){continuousUpdateActive=false;document.getElementById('continuousBtn').textContent='AUTO-DETECT LOOP';document.getElementById('continuousBtn').className='btn btn-success';document.getElementById('autoUpdateStatus').textContent='OFF';log('Auto-detect loop stopped','warning');}
         try{const res=await fetch(`${API_BASE}/stop`,{method:'POST'});const data=await res.json();
-            if(data.success){loopRunning=false;document.getElementById('robotState').textContent='IDLE';document.getElementById('grindStartBtn').disabled=true;setStep(0);log(data.message,'warning');
+            if(data.success){loopRunning=false;document.getElementById('robotState').textContent='IDLE';setStep(0);log(data.message,'warning');
                 await fetch(`${API_BASE}/detection`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({x_mm:0,y_mm:0,status:0})});
-                setDetectionStatus(0);log('REG 136 STATUS=0 written','warning');}
+                log('REG 136 STATUS=0 written','warning');}
             else log(data.message,'error');}
         catch(e){log(`Stop failed: ${e.message}`,'error')}
-    }
-    async function sendGrindStart(){
-        lastGrindCycleTs = Date.now();   // mark this grind cycle so the reject safety-net can time out
-        const x=parseFloat(document.getElementById('detectionX').value),y=parseFloat(document.getElementById('detectionY').value);
-        const status=parseInt(document.getElementById('detectionStatus').value);
-        log(`⚙️  Sending GRIND_START=1 (X=${x}mm Y=${y}mm)`,'info');document.getElementById('grindStartBtn').disabled=true;
-        try{const res=await fetch(`${API_BASE}/grind_start`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({x_mm:x, y_mm:y, status, depth_mm:lastDetectedDepthMm})});
-            const data=await res.json();if(data.success){setStep(4);log(data.message,'success');}
-            else{document.getElementById('grindStartBtn').disabled=false;log(data.message,'error');}}
-        catch(e){document.getElementById('grindStartBtn').disabled=false;log(`GRIND_START failed: ${e.message}`,'error')}
-    }
-
-    async function sendDetection(){
-        const x=document.getElementById('detectionX').value,y=document.getElementById('detectionY').value,status=document.getElementById('detectionStatus').value;
-        log(`Writing detection: X=${x}mm Y=${y}mm STATUS=${status}`,'info');
-        try{const res=await fetch(`${API_BASE}/detection`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({x_mm:x,y_mm:y,status})});
-            const data=await res.json();if(data.success)log(data.message,'success');else log(data.message,'error');}
-        catch(e){log(`Write failed: ${e.message}`,'error')}
-    }
-    // ── Diagnostic: along-blade (Y) move below 80% of the set pitch ──────────────
-    let _lastSnapTs = 0;
-    function checkLowMove(d){
-        if(!d || d.method==='plan') return;   // plan moves come from the whole-blade fit
-        const pitch = parseFloat(document.getElementById('pitchMm').value) || 0;
-        if(pitch > 0 && Math.abs(d.x_mm) < 0.8 * pitch){
-            log(`⚠ DIAG: along-blade move ${d.x_mm}mm < 80% of set pitch ${pitch}mm — possible miscount/duplicate (no action taken)`, 'warning');
-            const now = Date.now();
-            if(now - _lastSnapTs > 3000){ _lastSnapTs = now; saveOverlaySnapshot(); }
-        }
-    }
-    async function saveOverlaySnapshot(){
-        try{
-            const r = await fetch(`${API_BASE}/detection/save_snapshot`,{method:'POST'});
-            const j = await r.json();
-            if(j.success) log(`📸 Saved detection snapshot: ${j.filename}`,'info');
-        }catch(_){}
-    }
-    async function runDetection(){
-        log('Running blade detection…','info');document.getElementById('detectionResult').innerHTML='<span style="color:var(--warning)">⏳ Analysing…</span>';
-        try{const res=await fetch(`${API_BASE}/detection/analyze`,{method:'POST'});const data=await res.json();
-            if(data.success&&data.detection){const d=data.detection; checkLowMove(d);
-                document.getElementById('detectionX').value=d.x_mm;document.getElementById('detectionY').value=d.y_mm;setDetectionStatus(1);
-                document.getElementById('detectionResult').innerHTML=`<span style="color:var(--success)">✓ Valley ${d.valley_id||'N/A'}: (${d.x_mm}, ${d.y_mm})mm | ${d.num_teeth} teeth</span>`;
-                lastDetectedDepthMm = d.depth_x_mm || 0;
-                log(`Detected: Valley ${d.valley_id||'N/A'} at (${d.x_mm}, ${d.y_mm})mm`,'success');}
-            else{setDetectionStatus(0);document.getElementById('detectionResult').innerHTML='<span style="color:var(--danger)">✗ No teeth detected</span>';log(data.message||'No teeth','warning');}}
-        catch(e){setDetectionStatus(2);document.getElementById('detectionResult').innerHTML='<span style="color:var(--danger)">✗ Failed</span>';log(`Detection failed: ${e.message}`,'error')}
-    }
-    async function detectAndSend(){
-        log('Detecting & writing to robot…','info');document.getElementById('detectionResult').innerHTML='<span style="color:var(--warning)">⏳ Detecting…</span>';
-        try{const res=await fetch(`${API_BASE}/detection/send_auto`,{method:'POST'});const data=await res.json();
-            if(data.plan_complete){setDetectionStatus(0);document.getElementById('detectionResult').innerHTML=`<span style="color:var(--success)">✓ ${data.message}</span>`;log(`📐 ${data.message}`,'success');return;}
-            if(data.success&&data.detection){const d=data.detection; checkLowMove(d);
-                document.getElementById('detectionX').value=d.x_mm;document.getElementById('detectionY').value=d.y_mm;setDetectionStatus(1);
-                document.getElementById('detectionResult').innerHTML=`<span style="color:var(--success)">✓ Written: Valley ${d.valley_id||'N/A'} (${d.x_mm}, ${d.y_mm})mm</span>`;
-                lastDetectedDepthMm = d.depth_x_mm || 0;
-                log(`Detect & write: Valley ${d.valley_id||'N/A'} — ${d.num_teeth} teeth`,'success');}
-            else{setDetectionStatus(0);document.getElementById('detectionResult').innerHTML='<span style="color:var(--danger)">✗ Failed</span>';log(data.message||'Failed','error');}}
-        catch(e){setDetectionStatus(2);log(`Error: ${e.message}`,'error')}
-    }
-    function setDetectionStatus(value){document.getElementById('detectionStatus').value=value}
-
-    let autoDetectFailCount=0,detectionRunning=false;
-    function toggleContinuousUpdate(){
-        // The live auto-detect grinding loop has been removed: every cut now comes
-        // from the whole-blade scan plan and the PC (backend) drives the cuts itself.
-        continuousUpdateActive=false;
-        log('Live auto-detect grinding has been removed — cuts come only from the scan plan (driven by the PC).','info');
-        return;
-        const btn=document.getElementById('continuousBtn');
-        if(!continuousUpdateActive){
-            autoDetectFailCount=0;continuousUpdateActive=true;updateCount=0;
-            btn.textContent='STOP AUTO-DETECT';btn.className='btn btn-danger';
-            document.getElementById('autoUpdateStatus').innerHTML='<span class="indicator active"></span>ON (0)';
-            log('Auto-detect enabled — will fire when GRINDER_READY=1 and GRIND_START=0','success');
-        }else{
-            continuousUpdateActive=false;btn.textContent='AUTO-DETECT LOOP';btn.className='btn btn-success';
-            document.getElementById('autoUpdateStatus').textContent='OFF';
-            log(`Auto-detect disabled after ${updateCount} detections`,'warning');
-        }
-    }
-    async function sendDetectionWithAnalysis(maxAttempts=10, retryDelayMs=200){
-        if(detectionRunning)return; detectionRunning=true;
-        try{
-            for(let attempt=1; attempt<=maxAttempts; attempt++){
-                try{
-                    const res=await fetch(`${API_BASE}/detection/send_auto`,{method:'POST'});
-                    const data=await res.json();
-                    if(data.plan_complete){
-                        // Whole-blade plan finished: backend already wrote STATUS=0 → robot returns the blade.
-                        setDetectionStatus(0);
-                        log(`📐 ${data.message}`,'success');
-                        return;
-                    }
-                    if(data.success&&data.detection&&data.detection.method==='plan'){
-                        const d=data.detection;
-                        log(`📐 Plan: valley ${d.valley_id} X=${d.x_mm}mm Y=${d.y_mm}mm depth now ${d.depth_x_mm}mm`+
-                            (d.removal_mm!==null&&d.removal_mm!==undefined?` → removing ${d.removal_mm}mm`:'')+
-                            ((d.flags||[]).length?` [${d.flags.join(', ')}]`:''),'info');
-                    }
-                    if(data.success&&data.detection){
-                        const d=data.detection; autoDetectFailCount=0; checkLowMove(d);
-                        document.getElementById('detectionX').value=d.x_mm;
-                        document.getElementById('detectionY').value=d.y_mm;
-                        setDetectionStatus(1);
-                        lastDetectedDepthMm = d.depth_x_mm || 0;
-                        updateCount++;
-                        document.getElementById('autoUpdateStatus').innerHTML=`<span class="indicator active"></span>ON (${updateCount})`;
-                        if(d.all_valleys&&d.all_valleys.length>1){
-                            const others=d.all_valleys
-                                .filter(v=>v.valley_id!==d.valley_id)
-                                .map(v=>`Valley ${v.valley_id} (${v.x_mm}, ${v.y_mm})mm`)
-                                .join(' | ');
-                            if(others) log(`Auto-detect: other valleys — ${others}`,'info');
-                        }
-                        log(`Auto-detect: Valley ${d.valley_id||'N/A'} (${d.x_mm}, ${d.y_mm})mm  ` + `depth=${d.depth_x_mm}mm on attempt ${attempt}/${maxAttempts} — sending GRIND_START`, 'success');
-                        sendGrindStart();
-                        return;                                  // ← stop on first hit
-                    }
-                    autoDetectFailCount++;
-                    log(`Auto-detect miss ${attempt}/${maxAttempts}`,'warning');
-                }catch(e){
-                    autoDetectFailCount++;
-                    log(`Auto-detect error ${attempt}/${maxAttempts}: ${e.message}`,'error');
-                }
-                if(attempt<maxAttempts) await new Promise(r=>setTimeout(r,retryDelayMs));
-            }
-            // ── All attempts exhausted ──
-            setDetectionStatus(0);
-            try{
-                await fetch(`${API_BASE}/detection`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({x_mm:0,y_mm:0,status:0})});
-            }catch(_){}
-            log(`Auto-detect: gave up after ${maxAttempts} attempts — status=0 written`,'error');
-        }finally{
-            detectionRunning=false;
-        }
-    }
-    async function updateCalibration(){
-        const v=document.getElementById('calibration').value;
-        try{const res=await fetch(`${API_BASE}/detection/calibrate`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pixels_per_mm:parseFloat(v)})});
-            const data=await res.json();if(data.success)log(`Calibration: ${v} px/mm`,'success');}
-        catch(e){log(`Calibration error: ${e.message}`,'error')}
-    }
-    async function updateGrinderPosition(){
-        log('Detecting grinder position…','info');document.getElementById('grinderInfo').innerHTML='<span style="color:var(--warning)">⏳ Updating…</span>';
-        try{const res=await fetch(`${API_BASE}/detection/update_grinder`,{method:'POST'});const data=await res.json();
-            if(data.success&&data.grinder_tip){
-                document.getElementById('grinderManualX').value=data.grinder_tip.x;
-                document.getElementById('grinderManualY').value=data.grinder_tip.y;
-                document.getElementById('grinderInfo').innerHTML=`<span style="color:var(--success)">✓ Grinder: (${data.grinder_tip.x}, ${data.grinder_tip.y})</span>`;log(`Grinder set: (${data.grinder_tip.x}, ${data.grinder_tip.y})`,'success');}
-            else{document.getElementById('grinderInfo').innerHTML='<span style="color:var(--danger)">✗ Not found</span>';log(data.message||'Could not detect grinder','error');}}
-        catch(e){log(`Grinder update failed: ${e.message}`,'error')}
     }
 
     // ── Grinder tip: 2s averaged capture (defeats lateral vibration) ──────────
@@ -3821,7 +3662,7 @@
                     cameraActive=true;frameCount=0;fpsStart=Date.now();fpsFrameCount=0;
                     if(data.grinder_id){currentGrinderId=data.grinder_id;updateGrinderButtonStyles();}
                     document.getElementById('cameraStatus').innerHTML='<span class="indicator active"></span>LIVE';
-                    ['analyzeBtn','autoSendBtn','updateGrinderBtn','inspToggleBtn','grinderAvgBtn']
+                    ['inspToggleBtn','grinderAvgBtn']
                         .forEach(id=>{const el=document.getElementById(id);if(el)el.disabled=false;});
                     document.getElementById('cameraFeed').style.display='block';
                     document.getElementById('cameraPlaceholder').style.display='none';
@@ -3838,7 +3679,7 @@
             try{
                 await fetch(`${API_BASE}/camera/stop`,{method:'POST'});
                 document.getElementById('cameraStatus').textContent='OFF';
-                ['analyzeBtn','autoSendBtn','updateGrinderBtn','grinderAvgBtn']
+                ['grinderAvgBtn']
                     .forEach(id=>{const el=document.getElementById(id);if(el)el.disabled=true;});
                 document.getElementById('cameraFeed').style.display='none';
                 document.getElementById('cameraPlaceholder').style.display='flex';
@@ -3872,18 +3713,94 @@
         const btn=document.getElementById('dbLoadBtn');btn.disabled=true;btn.textContent='…';showDbStatus('Loading…','loading');
         try{const res=await fetch(`${API_BASE}/blade/${encodeURIComponent(bladeId)}`);const data=await res.json();
             if(data.success&&data.blade){const b=data.blade;
-                if(b.reach_angle!=null)document.getElementById('angle').value=b.reach_angle;
-                if(b.depth1!=null)document.getElementById('depth').value=b.depth1;
-                if(b.length!=null)document.getElementById('length').value=b.length;
-                const set=(id,v)=>{const el=document.getElementById(id);if(el)el.value=v!=null?v:'—'};
-                set('dbDepth1',b.depth1);set('dbDepth2',b.depth2);set('dbThickness',b.thickness);
-                set('dbTipAngle',b.tip_angle);set('dbReachAngle',b.reach_angle);set('dbDepthOfCut',b.depth_of_cut_from_angle);
-                document.getElementById('dbExtraFields').classList.add('visible');
+                _dbFill(b);
                 showDbStatus(`✓ Loaded: ${bladeId}`,'loaded');
                 log(`Blade "${bladeId}" loaded — angle=${b.reach_angle}° depth=${b.depth1}mm length=${b.length}mm`,'success');}
             else{document.getElementById('dbExtraFields').classList.remove('visible');showDbStatus(`✗ ${data.message||'Not found'}`,'error');log(`Blade lookup: ${data.message||'Not found'}`,'error');}}
         catch(e){showDbStatus('✗ Request failed','error');log(`DB request failed: ${e.message}`,'error')}
         finally{btn.disabled=false;btn.textContent='LOAD'}
+    }
+    // ── Blade database: fill the panel from a record; save a blade ──────────
+    let _dbLast=null, _bsSchema=null, _bsExists=null, _bsTimer=null;
+    function _dbFill(b){
+        _dbLast=Object.assign({},b);
+        if(b.reach_angle!=null)document.getElementById('angle').value=b.reach_angle;
+        if(b.depth1!=null)document.getElementById('depth').value=b.depth1;
+        if(b.length!=null)document.getElementById('length').value=b.length;
+        if(b.blade_edge){ document.getElementById('bladeType').value=(b.blade_edge==='v'?'v':'straight');
+            if(b.v_angle_deg!=null)document.getElementById('vAngle').value=b.v_angle_deg;
+            if(b.v_point_mm!=null)document.getElementById('vLen1').value=b.v_point_mm;
+            vToggle(); }
+        const set=(id,v)=>{const el=document.getElementById(id);if(el)el.value=v!=null?v:'—'};
+        set('dbDepth1',b.depth1);set('dbDepth2',b.depth2);set('dbThickness',b.thickness);
+        set('dbTipAngle',b.tip_angle);set('dbReachAngle',b.reach_angle);set('dbDepthOfCut',b.depth_of_cut_from_angle);
+        document.getElementById('dbExtraFields').classList.add('visible');
+    }
+    // columns filled from Blade Configuration (shown read-only in the dialog)
+    const BS_FROM_PANEL={
+        reach_angle:()=>document.getElementById('angle').value,
+        depth1:()=>document.getElementById('depth').value,
+        length:()=>document.getElementById('length').value,
+        blade_edge:()=>document.getElementById('bladeType').value,
+        v_angle_deg:()=>document.getElementById('bladeType').value==='v'?document.getElementById('vAngle').value:'',
+        v_point_mm:()=>document.getElementById('bladeType').value==='v'?document.getElementById('vLen1').value:''};
+    const BS_PANEL_NAME={reach_angle:'Angle',depth1:'Depth',length:'Length',blade_edge:'Blade edge',v_angle_deg:'V angle',v_point_mm:'V point'};
+    async function openBladeSave(){
+        const ov=document.getElementById('bladeSaveOverlay'); ov.style.display='flex';
+        const id=document.getElementById('dbBladeID').value.trim();
+        document.getElementById('bsId').value=id;
+        document.getElementById('bsFields').innerHTML=''; document.getElementById('bsSaveBtn').disabled=true;
+        _bsState('Reading the database…','');
+        try{ _bsSchema=await (await fetch(`${API_BASE}/blade-db/schema`)).json(); }catch(e){ _bsSchema={success:false,message:e.message}; }
+        if(!_bsSchema.success){ _bsState(`✗ ${_bsSchema.message}`,'err'); return; }
+        // values: panel fields from the panel; the rest from this ID's record, else from the last loaded blade
+        let rec=null;
+        if(id){ try{ const d=await (await fetch(`${API_BASE}/blade/${encodeURIComponent(id)}`)).json(); if(d.success) rec=d.blade; }catch(e){} }
+        const src=rec||_dbLast||{};
+        document.getElementById('bsFields').innerHTML=_bsSchema.columns.filter(c=>c.name!==_bsSchema.key).map(c=>{
+            const panel=c.name in BS_FROM_PANEL, v=panel?BS_FROM_PANEL[c.name]():(src[c.name]??'');
+            const typ=c.kind==='text'?'text':'number', step=c.kind==='int'?'1':'any';
+            return `<label><span>${_esc(c.label)}${c.notnull&&c.default==null?' *':''}${panel?`<span class="bs-tag">panel: ${BS_PANEL_NAME[c.name]}</span>`:''}</span>
+                <input class="form-input" data-col="${_esc(c.name)}" type="${typ}" step="${step}" value="${_esc(v)}" ${panel?'readonly':''}></label>`;
+        }).join('');
+        await bsCheck();
+        setTimeout(()=>document.getElementById('bsId').focus(),50);
+    }
+    function closeBladeSave(){ document.getElementById('bladeSaveOverlay').style.display='none'; }
+    function _bsState(t,cls){ const el=document.getElementById('bsState'); el.textContent=t; el.className='bs-state'+(cls?' '+cls:''); }
+    function bsCheckSoon(){ clearTimeout(_bsTimer); _bsTimer=setTimeout(bsCheck,300); }
+    async function bsCheck(){
+        const id=document.getElementById('bsId').value.trim(), btn=document.getElementById('bsSaveBtn');
+        if(!_bsSchema||!_bsSchema.success){ btn.disabled=true; return; }
+        if(!id){ _bsExists=null; _bsState(`Enter a Blade ID · ${_bsSchema.count} blade${_bsSchema.count===1?'':'s'} in ${_bsSchema.file}`,''); btn.disabled=true; return; }
+        try{ const d=await (await fetch(`${API_BASE}/blade/${encodeURIComponent(id)}`)).json(); _bsExists=!!d.success; }
+        catch(e){ _bsExists=null; }
+        if(id!==document.getElementById('bsId').value.trim()) return;          // typed on meanwhile
+        if(_bsExists) _bsState(`Blade '${id}' is already in the database — saving replaces its values`,'exists');
+        else _bsState(`New blade '${id}' — it will be added (${_bsSchema.count} blade${_bsSchema.count===1?'':'s'} in the database now)`,'new');
+        btn.disabled=!isController;
+    }
+    async function saveBladeToDb(){
+        const id=document.getElementById('bsId').value.trim();
+        if(!id) return;
+        const values={}; document.querySelectorAll('#bsFields [data-col]').forEach(el=>values[el.dataset.col]=el.value);
+        if(_bsExists && !confirm(`Blade '${id}' is already in the database.\n\nReplace its values with these?`)) return;
+        const btn=document.getElementById('bsSaveBtn'); btn.disabled=true;
+        let d;
+        try{ d=await (await fetch(`${API_BASE}/blade-db/save`,{method:'POST',headers:{'Content-Type':'application/json'},
+                body:JSON.stringify({blade_id:id, values, overwrite:!!_bsExists})})).json(); }
+        catch(e){ d={success:false,message:e.message}; }
+        if(!d.success && d.exists && confirm(`${d.message}.\n\nReplace its values with these?`)){
+            try{ d=await (await fetch(`${API_BASE}/blade-db/save`,{method:'POST',headers:{'Content-Type':'application/json'},
+                    body:JSON.stringify({blade_id:id, values, overwrite:true})})).json(); }catch(e){ d={success:false,message:e.message}; }
+        }
+        btn.disabled=false;
+        if(d.success){
+            document.getElementById('dbBladeID').value=id; _dbFill(d.blade);
+            showDbStatus(`✓ Saved: ${id}`,'loaded');
+            log(`💾 ${d.message}`+(d.skipped&&d.skipped.length?` (not in the table: ${d.skipped.join(', ')})`:''),'success');
+            closeBladeSave();
+        } else { _bsState(`✗ ${d.message}`,'err'); log(`Blade save: ${d.message}`,'error'); }
     }
     function showDbStatus(msg,type){const el=document.getElementById('dbStatus');el.style.display='block';el.innerHTML=`<span class="db-blade-badge ${type}">${msg}</span>`;}
 
@@ -3992,7 +3909,6 @@
     // ── Init ──────────────────────────────────────────────────────────────────
     document.addEventListener('DOMContentLoaded',()=>{
         document.getElementById('dbBladeID').addEventListener('keydown',e=>{if(e.key==='Enter')loadBladeFromDB()});
-        document.getElementById('calibration').addEventListener('change',updateCalibration);
         document.querySelectorAll('input[type="number"]').forEach(input=>{
             const wrapper=document.createElement('div');wrapper.className='number-input-wrapper';
             input.parentNode.insertBefore(wrapper,input);wrapper.appendChild(input);
@@ -4036,54 +3952,6 @@
             }
         }catch(_){}
     }
-    async function updatePitch() {
-        const v = parseFloat(document.getElementById('pitchMm').value) || 0;
-        try {
-            const res = await fetch(`${API_BASE}/detection/pitch`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ pitch_mm: v })
-            });
-            const data = await res.json();
-            if (data.success) {
-                _refreshPitchStatus(v);
-                log(data.message, 'success');
-            } else {
-                log(data.message || 'Failed to set pitch', 'error');
-            }
-        } catch (e) {
-            log(`Pitch error: ${e.message}`, 'error');
-        }
-    }
-
-    function _refreshPitchStatus(v) {
-        const el = document.getElementById('pitchStatus');
-        if (!el) return;
-        if (v > 0) {
-            el.textContent = `Sine-fit: ENABLED   pitch = ${v.toFixed(2)} mm`;
-            el.style.color  = 'hsl(142,74%,46%)';
-        } else {
-            el.textContent  = 'Sine-fit: DISABLED  (raw detection)';
-            el.style.color  = 'var(--muted-foreground)';
-        }
-    }
-
-    async function loadPitchFromBackend() {
-        try {
-            const res  = await fetch(`${API_BASE}/detection/status`);
-            const data = await res.json();
-            if (data.pitch_mm !== undefined) {
-                const inp = document.getElementById('pitchMm');
-                if (inp && document.activeElement !== inp) inp.value = data.pitch_mm;
-                _refreshPitchStatus(data.pitch_mm);
-            }
-            if (data.pixels_per_mm !== undefined && data.pixels_per_mm !== null) {
-                const cal = document.getElementById('calibration');
-                if (cal && document.activeElement !== cal) cal.value = data.pixels_per_mm;
-            }
-        } catch (_) {}
-    }
-
     // ══ Blade scan (REG 160-170) ═══════════════════════════════════════════
     // Polls /api/scan/status (open to viewers), draws the whole-blade profile
     // and the per-valley depth chart from /api/scan/plan.
@@ -4299,6 +4167,76 @@
             lines.push(`<div class="ok">✓ frame overlap agrees with px/mm (${p.refine.implied_ppm_error_pct>=0?'+':''}${p.refine.implied_ppm_error_pct}%)</div>`);
         box.innerHTML=lines.join('');
     }
+
+    // ── Robot program (DRL) via Doosan's PC library ─────────────────────────
+    let _prog=null, _progBusy=false;
+    function _esc(t){ return String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+    async function programPoll(){
+        try{ _prog=await (await fetch(`${API_BASE}/program/status`)).json(); }catch(e){ _prog=null; }
+        renderProgram();
+    }
+    function renderProgram(){
+        const s=_prog, st=document.getElementById('progState'), info=document.getElementById('progInfo');
+        if(!st) return;
+        const btn=id=>document.getElementById(id);
+        const all=['progRunBtn','progStopBtn','progPauseBtn','progReleaseBtn'];
+        if(!s){ st.textContent='—'; st.className='prog-state'; info.textContent='Backend not reachable'; all.forEach(i=>btn(i).disabled=true); return; }
+        const prog=s.program, running=prog==='RUNNING', paused=prog==='PAUSED';
+        if(!s.available){ st.textContent='NOT SET UP'; st.className='prog-state off'; }
+        else if(!s.connected){ st.textContent='OFFLINE'; st.className='prog-state'; }
+        else { st.textContent=prog||'CONNECTED'; st.className='prog-state'+(running?' run':paused?' hold':''); }
+        const lines=[];
+        if(!s.available){
+            lines.push(`<span class="err">${_esc(s.load_error||'Doosan library not loaded')}</span>`);
+            lines.push('Needs DRFLWin64.dll, PocoFoundation64.dll and PocoNet64.dll in a <b>drfl</b> folder next to the backend.');
+        } else {
+            lines.push(`<b>${_esc(s.file)}</b>`+(s.file_exists?` · modified ${_esc(s.file_modified)}`:' · <span class="err">file missing</span>')
+                       +(s.connected?` · controller ${_esc(s.ip)}`:(s.default_ip?` · robot ${_esc(s.default_ip)}`:' · connect to the robot first')));
+            if(s.connected){
+                lines.push(`Control: ${_esc(s.access||'—')} · robot ${_esc(s.robot_state||'—')} · ${_esc(s.robot_mode||'—')} mode`
+                           +(s.controller_version?` · v${_esc(s.controller_version)}`:''));
+                if(s.started && (running||paused)) lines.push(`Started ${_esc(s.started.time)}`);
+            }
+            if(s.last_stop) lines.push(`Last run ${_esc(s.last_stop.cause)} at ${_esc(s.last_stop.time)}`+(s.last_stop.alarm?` — <span class="err">${_esc(s.last_stop.alarm)}</span>`:''));
+            if(s.last_error) lines.push(`<span class="err">${_esc(s.last_error)}</span>`);
+        }
+        info.innerHTML=lines.join('<br>');
+        const can=isController && !_progBusy && s.available;
+        btn('progRunBtn').disabled=!(can && s.file_exists && (s.connected||s.default_ip) && !running && !paused);
+        btn('progStopBtn').disabled=!(can && s.connected && (running||paused));
+        btn('progPauseBtn').disabled=!(can && s.connected && (running||paused));
+        btn('progPauseBtn').textContent=paused?'▶ RESUME':'⏸ PAUSE';
+        btn('progReleaseBtn').disabled=!(can && s.connected);
+    }
+    async function _programPost(cmd, body){
+        _progBusy=true; renderProgram();
+        try{
+            const r=await fetch(`${API_BASE}/program/${cmd}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});
+            return await r.json();
+        }catch(e){ return {success:false,message:e.message}; }
+        finally{ _progBusy=false; }
+    }
+    async function programRun(){
+        if(!confirm('Start the robot program?\n\nThe PC sends modbus.drl to the robot. The robot servos on if needed and switches to Auto mode. '
+                    +'The program then waits for START LOOP before it moves.\n\nIf the teach pendant has control, accept the request on the pendant.')) return;
+        const b=document.getElementById('progRunBtn'); b.textContent='⏳ WAITING FOR THE ROBOT…';
+        log('▶ Starting the robot program (accept the control request on the pendant if it asks)…','info');
+        let d=await _programPost('run',{});
+        if(!d.success && d.need_force &&
+           confirm(`${d.message}.\n\nTake control WITHOUT the pendant's approval? Only do this if nobody is using the pendant.`)){
+            d=await _programPost('run',{force:true});
+        }
+        b.textContent='▶ RUN PROGRAM';
+        log(d.success?`🤖 ${d.message}`:`Robot program: ${d.message}`, d.success?'success':'error');
+        programPoll();
+    }
+    async function programCmd(cmd){
+        if(cmd==='stop' && !confirm('Stop the robot program? A running blade stops where it is.')) return;
+        const d=await _programPost(cmd);
+        log(d.success?`🤖 ${d.message}`:`Robot program: ${d.message}`, d.success?(cmd==='stop'?'warning':'success'):'error');
+        programPoll();
+    }
+    function programPause(){ programCmd(_prog&&_prog.program==='PAUSED'?'resume':'pause'); }
 
     // ── Multiple passes ─────────────────────────────────────────────────────
     const PASS_KEYS=['cut_mm','cut_mode','sweep_up_vel_mm_s','sweep_down_vel_mm_s','spark_vel_mm_s',
@@ -4898,8 +4836,7 @@
     // keep mirroring them. Settings the PC already holds (scan, cutting, calibration,
     // axis map, pitch, px/mm) are not in this list — they are read from the PC itself.
     const UI_PERSIST_IDS=['robotIP','robotPort','unitID','dbBladeID','bayID','grinderID','angle','depth',
-        'length','configVersion','bladeType','vAngle','vLen1','vInvert','updateInterval',
-        'detectionX','detectionY','detectionStatus',
+        'length','configVersion','bladeType','vAngle','vLen1','vInvert',
         'dbDepth1','dbDepth2','dbThickness','dbTipAngle','dbReachAngle','dbDepthOfCut'];
     const _uiPersistSet=new Set(UI_PERSIST_IDS);
     let _uiSaved={}, _uiDraftIds=new Set(), _uiLoaded=false, _uiSaveTimer=null, _uiSaving=false;
@@ -4956,9 +4893,9 @@
         await initControl();          // sets isController / viewer, auto-takes if free
         await uiLoadInputs();         // last values typed on the controlling device (shared)
         await syncStateFromBackend(); // reflect real robot + camera state for our role
-        loadPitchFromBackend();       // pitch + px/mm: the PC holds the real values
         setInterval(refreshControlStatus, 4000);   // keep the indicator fresh for viewers
         setInterval(uiTick, 2000);    // controller: save changes made by buttons too; viewers: mirror
+        programPoll(); setInterval(programPoll, 2000);   // robot program status (DRFL)
     })();
 </script>
 </body>

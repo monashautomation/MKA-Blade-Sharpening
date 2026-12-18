@@ -5196,6 +5196,128 @@ def index():
         import os
         return f"<h1>robot_control_dashboard.html not found</h1><p>cwd:{os.getcwd()}</p>", 404
 
+# ── Blade database: save (LOAD is get_blade below) ─────────────────────────────
+# Same SQLite file and 'blades' table as LOAD. The table's own columns decide what is
+# written (read with PRAGMA table_info), so columns this code does not know are still
+# shown and saved, and fields the table does not have are skipped. Before every write
+# the database is copied to blade_database.backup.sqlite.
+BLADE_DB_FILE = 'blade_database.sqlite'
+BLADE_DB_BACKUP = 'blade_database.backup.sqlite'
+BLADE_DB_LABELS = {'reach_angle': 'Reach angle (°)', 'depth1': 'Depth 1 (mm)', 'depth2': 'Depth 2 (mm)',
+                   'length': 'Length (mm)', 'thickness': 'Thickness (mm)', 'tip_angle': 'Tip angle (°)',
+                   'depth_of_cut_from_angle': 'Depth of cut (mm)', 'blade_edge': 'Blade edge',
+                   'v_angle_deg': 'V angle/side (°)', 'v_point_mm': 'V point (mm)'}
+
+
+def _blade_db_open(must_exist=True):
+    import sqlite3
+    if must_exist and not _os.path.isfile(BLADE_DB_FILE):
+        raise FileNotFoundError(f'{BLADE_DB_FILE} not found in {_os.getcwd()}')
+    conn = sqlite3.connect(BLADE_DB_FILE, timeout=5)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def _blade_db_columns(conn):
+    cols = [{'name': r['name'], 'type': (r['type'] or '').upper(), 'notnull': bool(r['notnull']),
+             'default': r['dflt_value'], 'pk': bool(r['pk'])}
+            for r in conn.execute('PRAGMA table_info(blades)').fetchall()]
+    if not cols:
+        raise LookupError(f"no 'blades' table in {BLADE_DB_FILE}")
+    names = [c['name'] for c in cols]
+    key = 'bade_id' if 'bade_id' in names else 'blade_id' if 'blade_id' in names else \
+        next((c['name'] for c in cols if c['pk']), names[0])
+    for c in cols:
+        t = c['type']
+        c['kind'] = 'int' if 'INT' in t else 'real' if any(k in t for k in ('REAL', 'FLOA', 'DOUB', 'NUM', 'DEC')) else 'text'
+        c['label'] = BLADE_DB_LABELS.get(c['name'], c['name'].replace('_', ' '))
+    return cols, key
+
+
+def _blade_db_value(col, v):
+    if v is None or (isinstance(v, str) and v.strip() == ''):
+        return None
+    if col['kind'] == 'int':
+        return int(round(float(v)))
+    if col['kind'] == 'real':
+        return float(v)
+    return str(v).strip()
+
+
+@app.route('/api/blade-db/schema', methods=['GET'])
+def blade_db_schema():
+    try:
+        conn = _blade_db_open()
+        try:
+            cols, key = _blade_db_columns(conn)
+            n = conn.execute('SELECT COUNT(*) FROM blades').fetchone()[0]
+        finally:
+            conn.close()
+        return jsonify({'success': True, 'key': key, 'columns': cols, 'count': n, 'file': BLADE_DB_FILE})
+    except Exception as e:
+        return jsonify({'success': False, 'message': str(e)})
+
+
+@app.route('/api/blade-db/save', methods=['POST'])
+def blade_db_save():
+    """Body: {"blade_id": "...", "values": {column: value}, "overwrite": bool}.
+    A new ID is added; an existing one is only replaced with overwrite=true."""
+    import sqlite3
+    data = request.json or {}
+    bid = str(data.get('blade_id') or '').strip()
+    vals = data.get('values') or {}
+    if not bid:
+        return jsonify({'success': False, 'message': 'enter a Blade ID'}), 400
+    if len(bid) > 64:
+        return jsonify({'success': False, 'message': 'Blade ID is too long (64 characters max)'}), 400
+    try:
+        conn = _blade_db_open()
+    except Exception as e:
+        return jsonify({'success': False, 'message': str(e)}), 400
+    try:
+        cols, key = _blade_db_columns(conn)
+        by = {c['name']: c for c in cols}
+        row, skipped = {}, []
+        for k, v in vals.items():
+            if k == key:
+                continue
+            if k not in by:
+                skipped.append(k)
+                continue
+            try:
+                row[k] = _blade_db_value(by[k], v)
+            except (TypeError, ValueError):
+                return jsonify({'success': False, 'message': f"{by[k]['label']}: '{v}' is not a number"}), 400
+        exists = conn.execute(f'SELECT 1 FROM blades WHERE "{key}"=?', (bid,)).fetchone() is not None
+        if exists and not data.get('overwrite'):
+            return jsonify({'success': False, 'exists': True,
+                            'message': f"Blade '{bid}' is already in the database"}), 409
+        try:                                   # keep the state before this write
+            dst = sqlite3.connect(BLADE_DB_BACKUP)
+            conn.backup(dst)
+            dst.close()
+        except Exception as e:
+            print(f'⚠ Blade database backup failed: {e}')
+        names = list(row)
+        if exists:
+            if names:
+                conn.execute('UPDATE blades SET ' + ', '.join(f'"{n}"=?' for n in names) + f' WHERE "{key}"=?',
+                             [row[n] for n in names] + [bid])
+        else:
+            conn.execute(f'INSERT INTO blades ("{key}"' + ''.join(f', "{n}"' for n in names) + ') VALUES (?'
+                         + ', ?' * len(names) + ')', [bid] + [row[n] for n in names])
+        conn.commit()
+        saved = dict(conn.execute(f'SELECT * FROM blades WHERE "{key}"=?', (bid,)).fetchone())
+        msg = (f"Updated blade '{bid}'" if exists else f"Added blade '{bid}'") + ' in the database'
+        print(f'💾 {msg}: ' + ', '.join(f'{k}={v}' for k, v in row.items()))
+        return jsonify({'success': True, 'message': msg, 'created': not exists, 'blade': saved,
+                        'skipped': skipped, 'backup': BLADE_DB_BACKUP})
+    except sqlite3.Error as e:
+        return jsonify({'success': False, 'message': f'database error: {e}'}), 500
+    finally:
+        conn.close()
+
+
 @app.route('/api/blade/<blade_id>',methods=['GET'])
 def get_blade(blade_id):
     import sqlite3
@@ -8052,6 +8174,116 @@ def scan_refit_route():
         import traceback; traceback.print_exc()
         return jsonify({'success': False, 'message': str(e)}), 500
 
+
+
+# ══ Robot program (DRL): start / stop the robot's program from the dashboard ═══
+# Uses Doosan's PC library (DRFL) through drl_remote.py and sends modbus.drl from
+# this folder, so the robot always runs the file next to this backend. Needs
+# DRFLWin64.dll + PocoFoundation64.dll + PocoNet64.dll in a 'drfl' folder here
+# (see drl_remote.py). Every POST below needs dashboard control, like the rest.
+try:
+    import drl_remote as _drl_mod
+    _drl_import_error = None
+except Exception as _e:
+    _drl_mod, _drl_import_error = None, str(_e)
+_drl = None
+_drl_init_lock = Lock()
+PROGRAM_FILE = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'modbus.drl')
+
+
+def _drl_get():
+    global _drl
+    with _drl_init_lock:
+        if _drl is None and _drl_mod is not None:
+            _drl = _drl_mod.DrlRemote(here=_os.path.dirname(_os.path.abspath(__file__)))
+        return _drl
+
+
+def _program_ip(data=None):
+    """Controller IP: as given, else the robot IP of the Modbus connection."""
+    ip = (data or {}).get('ip')
+    if not ip and modbus_client is not None:
+        ip = getattr(modbus_client, 'host', None)
+    return ip
+
+
+def _program_file_info():
+    if not _os.path.isfile(PROGRAM_FILE):
+        return {'file': _os.path.basename(PROGRAM_FILE), 'file_exists': False}
+    return {'file': _os.path.basename(PROGRAM_FILE), 'file_exists': True,
+            'file_modified': time.strftime('%Y-%m-%d %H:%M', time.localtime(_os.path.getmtime(PROGRAM_FILE)))}
+
+
+@app.route('/api/program/status', methods=['GET'])
+def program_status():
+    d = _drl_get()
+    if d is None:
+        out = {'available': False, 'load_error': f'drl_remote.py not loaded: {_drl_import_error}'}
+    else:
+        out = d.status()
+    out.update(_program_file_info())
+    out['default_ip'] = _program_ip()
+    return jsonify(out)
+
+
+def _program_ready():
+    d = _drl_get()
+    if d is None:
+        return None, (jsonify({'success': False, 'message': f'drl_remote.py not loaded: {_drl_import_error}'}), 400)
+    if not d.available:
+        return None, (jsonify({'success': False, 'message': d.load_error}), 400)
+    return d, None
+
+
+@app.route('/api/program/run', methods=['POST'])
+def program_run():
+    """Start modbus.drl on the robot. Body: {"force": bool (take control without the
+    pendant's approval), "ip": optional}. Can take up to ~20 s while the pendant
+    operator accepts the control request."""
+    d, err = _program_ready()
+    if err:
+        return err
+    data = request.json or {}
+    ip = _program_ip(data)
+    if not ip:
+        return jsonify({'success': False, 'message': 'connect to the robot first (its IP is used for the program too)'}), 400
+    if not _os.path.isfile(PROGRAM_FILE):
+        return jsonify({'success': False, 'message': f'{_os.path.basename(PROGRAM_FILE)} not found next to the backend'}), 400
+    text, info = _drl_mod.prepare_program(PROGRAM_FILE)
+    print(f"▶ Robot program: starting {info['file']} ({info['lines']} lines, modified {info['modified']}) on {ip}"
+          + (' — taking control without the pendant' if data.get('force') else ''))
+    res = d.run(text, ip, info, force=bool(data.get('force')))
+    print(('✓ ' if res['success'] else '✗ ') + res['message'])
+    return jsonify(res), (200 if res['success'] else 409)
+
+
+def _program_simple(fn):
+    d, err = _program_ready()
+    if err:
+        return err
+    res = getattr(d, fn)()
+    print(('✓ ' if res['success'] else '✗ ') + res['message'])
+    return jsonify(res), (200 if res['success'] else 409)
+
+
+@app.route('/api/program/stop', methods=['POST'])
+def program_stop():
+    return _program_simple('stop')
+
+
+@app.route('/api/program/pause', methods=['POST'])
+def program_pause():
+    return _program_simple('pause')
+
+
+@app.route('/api/program/resume', methods=['POST'])
+def program_resume():
+    return _program_simple('resume')
+
+
+@app.route('/api/program/release', methods=['POST'])
+def program_release():
+    return _program_simple('release')
 
 if __name__=='__main__':
     import logging

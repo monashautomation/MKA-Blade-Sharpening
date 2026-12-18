@@ -117,7 +117,7 @@ PLAN_OVERDEEP_TOL_MM    = 0.02
 PLAN_MIN_ADVANCE_FRAC   = 0.25    # next valley must be >= this x pitch ahead
 PLAN_MAX_STEP_FRAC      = 2.6     # refuse a move longer than this x pitch...
 PLAN_MAX_FIRST_MOVE_MM  = 15.0    # ...except the first one after the scan
-PLAN_MAX_LATERAL_MM     = 6.0     # refuse a lateral move outside (0, this)
+PLAN_MAX_LATERAL_MM     = 15.0     # refuse a lateral move outside (0, this)
 
 # V-edge blades (two straight halves meeting at a raised V point). The robot
 # turns the blade so the half being ground lies along the scan axis, scans that
@@ -928,10 +928,9 @@ def fit_plan(U, V, pitch_mm, target_depth_mm, frames=None, valley_offsets=None,
     else:
         det, det_c, _sp = detect_pitch(U, V)
         if det is None or det_c < 0.15:
-            return {'ok': False, 'message': 'pitch not set and no clear tooth period in the edge '
+            return {'ok': False, 'message': 'no clear tooth period in the edge '
                                              f'(best {det or 0:.2f} mm, coherence {det_c:.2f})'}
-        nominal = det
-        warnings.append(f'pitch not set on the dashboard — detected {det:.3f} mm from the scan')
+        nominal = det                      # measured from the blade (shown in the Pitch tile)
 
     # 1. detrend (only used to weight the periodicity search)
     base = np.poly1d(_robust_poly(u, v, 2))
