@@ -1457,6 +1457,9 @@
         .prog-info{font-size:10px;line-height:1.55;color:var(--muted-foreground);margin:-2px 0 8px;word-break:break-word}
         .prog-info b{color:var(--foreground);font-weight:600}
         .prog-info .err{color:hsl(38 92% 70%)}
+        .prog-info .warn{color:var(--muted-foreground);font-style:italic}
+        .prog-wc{display:flex;align-items:center;gap:8px;margin:-2px 0 8px;font-size:11px;color:var(--muted-foreground)}
+        .prog-wc select{flex:1;min-width:0;padding:4px 6px;font-size:11px}
         .conn-loop .control-panel .btn{flex:1 1 0;min-width:max-content;padding-left:12px;padding-right:12px;white-space:nowrap}
         .panel{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:24px;position:relative;box-shadow:0 1px 0 0 hsl(0 0% 20%) inset,0 4px 6px -1px hsl(0 0% 0%/.4)}
         .panel-title{font-size:14px;font-weight:800;letter-spacing:-.01em;margin-bottom:20px;padding-bottom:12px;border-bottom:1px solid var(--border)}
@@ -1702,6 +1705,10 @@
                         <span>🤖 Robot program</span><span class="prog-state" id="progState">—</span>
                     </div>
                     <div class="prog-info" id="progInfo">Checking…</div>
+                    <div class="prog-wc" id="progWc" style="display:none">
+                        <label for="progTool" title="Tools and TCPs come from the DART-Studio .rcm file next to the backend and are set on the robot before the program starts">Tool at start</label>
+                        <select id="progTool" onchange="programTool(this.value)"></select>
+                    </div>
                     <div class="control-panel">
                         <button class="btn btn-success" id="progRunBtn" onclick="programRun()" disabled title="Send modbus.drl from this PC to the robot and start it">▶ RUN PROGRAM</button>
                         <button class="btn btn-danger" id="progStopBtn" onclick="programCmd('stop')" disabled>■ STOP PROGRAM</button>
@@ -4188,20 +4195,36 @@
         const lines=[];
         if(!s.available){
             lines.push(`<span class="err">${_esc(s.load_error||'Doosan library not loaded')}</span>`);
-            lines.push('Needs DRFLWin64.dll, PocoFoundation64.dll and PocoNet64.dll in a <b>drfl</b> folder next to the backend.');
+            lines.push(s.windows===false||s.windows===undefined&&/\.so/.test(s.load_error||'')
+                ? 'Needs <b>drfl/libdrfl.so</b> next to the backend: run <b>setup_drfl_linux.sh</b> once.'
+                : 'Needs DRFLWin64.dll, PocoFoundation64.dll and PocoNet64.dll in a <b>drfl</b> folder next to the backend.');
         } else {
             lines.push(`<b>${_esc(s.file)}</b>`+(s.file_exists?` · modified ${_esc(s.file_modified)}`:' · <span class="err">file missing</span>')
                        +(s.connected?` · controller ${_esc(s.ip)}`:(s.default_ip?` · robot ${_esc(s.default_ip)}`:' · connect to the robot first')));
             if(s.connected){
                 lines.push(`Control: ${_esc(s.access||'—')} · robot ${_esc(s.robot_state||'—')} · ${_esc(s.robot_mode||'—')} mode`
-                           +(s.controller_version?` · v${_esc(s.controller_version)}`:''));
+                           +(s.controller_version?` · controller ${_esc(s.controller_version)}`:''));
                 if(s.started && (running||paused)) lines.push(`Started ${_esc(s.started.time)}`);
             }
+            const wc=s.workcell;
+            if(wc) lines.push(`Workcell <b>${_esc(wc.file)}</b> · TCP ${_esc(wc.tcp||'—')}`
+                              +(wc.tcp && !wc.tcps.includes(wc.tcp)?` <span class="err">(not in this file)</span>`:'')
+                              +(s.connected&&s.tcp?` · robot now: TCP ${_esc(s.tcp)}, tool ${_esc(s.tool||'none')}`:''));
+            else if(s.workcell_error) lines.push(`<span class="warn">${_esc(s.workcell_error)}</span>`);
             if(s.last_stop) lines.push(`Last run ${_esc(s.last_stop.cause)} at ${_esc(s.last_stop.time)}`+(s.last_stop.alarm?` — <span class="err">${_esc(s.last_stop.alarm)}</span>`:''));
             if(s.last_error) lines.push(`<span class="err">${_esc(s.last_error)}</span>`);
         }
         info.innerHTML=lines.join('<br>');
         const can=isController && !_progBusy && s.available;
+        const wcBox=document.getElementById('progWc'), sel=document.getElementById('progTool'), wc=s.available&&s.workcell;
+        wcBox.style.display=wc?'':'none';
+        if(wc){
+            const opts=[['','— keep the robot\'s current tool —']].concat(wc.tools.map(t=>[t.name,`${t.name} (${t.weight_kg} kg)`]));
+            const key=JSON.stringify(opts);
+            if(sel.dataset.key!==key){ sel.innerHTML=opts.map(([v,l])=>`<option value="${_esc(v)}">${_esc(l)}</option>`).join(''); sel.dataset.key=key; }
+            if(document.activeElement!==sel) sel.value=wc.tool||'';
+            sel.disabled=!can || running || paused;
+        }
         btn('progRunBtn').disabled=!(can && s.file_exists && (s.connected||s.default_ip) && !running && !paused);
         btn('progStopBtn').disabled=!(can && s.connected && (running||paused));
         btn('progPauseBtn').disabled=!(can && s.connected && (running||paused));
@@ -4218,7 +4241,7 @@
     }
     async function programRun(){
         if(!confirm('Start the robot program?\n\nThe PC sends modbus.drl to the robot. The robot servos on if needed and switches to Auto mode. '
-                    +'The program then waits for START LOOP before it moves.\n\nIf the teach pendant has control, accept the request on the pendant.')) return;
+                    +'The program then waits for START LOOP before it moves.\n\nIf the teach pendant (or DART-Studio) has control, accept the request there.')) return;
         const b=document.getElementById('progRunBtn'); b.textContent='⏳ WAITING FOR THE ROBOT…';
         log('▶ Starting the robot program (accept the control request on the pendant if it asks)…','info');
         let d=await _programPost('run',{});
@@ -4234,6 +4257,11 @@
         if(cmd==='stop' && !confirm('Stop the robot program? A running blade stops where it is.')) return;
         const d=await _programPost(cmd);
         log(d.success?`🤖 ${d.message}`:`Robot program: ${d.message}`, d.success?(cmd==='stop'?'warning':'success'):'error');
+        programPoll();
+    }
+    async function programTool(name){
+        const d=await _programPost('settings',{tool:name});
+        log(d.success?`🔧 Tool selected when the program starts: ${name||"the robot's current tool"}`:`Robot program: ${d.message}`, d.success?'info':'error');
         programPoll();
     }
     function programPause(){ programCmd(_prog&&_prog.program==='PAUSED'?'resume':'pause'); }

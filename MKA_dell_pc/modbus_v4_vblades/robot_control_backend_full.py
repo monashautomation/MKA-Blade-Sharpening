@@ -5209,21 +5209,85 @@ BLADE_DB_LABELS = {'reach_angle': 'Reach angle (°)', 'depth1': 'Depth 1 (mm)', 
                    'v_angle_deg': 'V angle/side (°)', 'v_point_mm': 'V point (mm)'}
 
 
+BLADE_DB_TABLE = 'blades'      # the table actually found (name as stored in the file)
+_blade_db_found = None         # (path, table) once located
+
+
+def _blade_db_tables(path):
+    """{table name: [column names]} of an SQLite file, opened read-only (never created)."""
+    import sqlite3
+    conn = sqlite3.connect(f'file:{path}?mode=ro', uri=True, timeout=5)
+    try:
+        return {t: [r[1] for r in conn.execute(f'PRAGMA table_info("{t}")')]
+                for (t,) in conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
+    finally:
+        conn.close()
+
+
+def _blade_db_locate():
+    """Find the blade database: BLADE_DB env, then next to this backend, then the folder
+    it was started from; also any other .sqlite/.db file there. The file must hold a
+    'blades' table (any case), or else one table with a bade_id / blade_id column.
+    Returns (path, table); raises with what was looked at."""
+    global _blade_db_found
+    if _blade_db_found and _os.path.isfile(_blade_db_found[0]):
+        return _blade_db_found
+    import glob
+    here = _os.path.dirname(_os.path.abspath(__file__))
+    cands = []
+    if _os.environ.get('BLADE_DB'):
+        cands.append(_os.path.abspath(_os.environ['BLADE_DB']))
+    for d in (here, _os.getcwd()):
+        cands.append(_os.path.join(d, BLADE_DB_FILE))
+    for d in (here, _os.getcwd()):
+        for pat in ('*.sqlite', '*.sqlite3', '*.db'):
+            cands += sorted(glob.glob(_os.path.join(d, pat)))
+    seen, notes = set(), []
+    for path in cands:
+        path = _os.path.realpath(path)
+        if path in seen or not _os.path.isfile(path) or path.endswith(BLADE_DB_BACKUP):
+            continue
+        seen.add(path)
+        try:
+            tables = _blade_db_tables(path)
+        except Exception as e:
+            notes.append(f'{path}: {e}')
+            continue
+        table = next((t for t in tables if t.lower() == 'blades'), None)
+        if table is None:
+            keyed = [t for t, cols in tables.items() if {'bade_id', 'blade_id'} & {c.lower() for c in cols}]
+            table = keyed[0] if len(keyed) == 1 else None
+        if table:
+            _blade_db_found = (path, table)
+            print(f'🗄 Blade database: {path} (table {table})')
+            return _blade_db_found
+        size = _os.path.getsize(path)
+        notes.append(f"{path}: " + ('empty file (0 bytes)' if size == 0 else
+                                    f"tables {', '.join(tables) or 'none'}"))
+    raise LookupError('blade database not found. Looked at: ' + ('; '.join(notes) or
+                      f'{BLADE_DB_FILE} in {here} and {_os.getcwd()} (missing)')
+                      + '. Put blade_database.sqlite next to the backend, or set BLADE_DB=/path/to/file.')
+
+
 def _blade_db_open(must_exist=True):
     import sqlite3
-    if must_exist and not _os.path.isfile(BLADE_DB_FILE):
-        raise FileNotFoundError(f'{BLADE_DB_FILE} not found in {_os.getcwd()}')
-    conn = sqlite3.connect(BLADE_DB_FILE, timeout=5)
+    global BLADE_DB_TABLE
+    path, BLADE_DB_TABLE = _blade_db_locate()
+    conn = sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=5)   # never creates a file
     conn.row_factory = sqlite3.Row
     return conn
+
+
+def _bt():
+    return '"' + BLADE_DB_TABLE.replace('"', '""') + '"'
 
 
 def _blade_db_columns(conn):
     cols = [{'name': r['name'], 'type': (r['type'] or '').upper(), 'notnull': bool(r['notnull']),
              'default': r['dflt_value'], 'pk': bool(r['pk'])}
-            for r in conn.execute('PRAGMA table_info(blades)').fetchall()]
+            for r in conn.execute(f'PRAGMA table_info({_bt()})').fetchall()]
     if not cols:
-        raise LookupError(f"no 'blades' table in {BLADE_DB_FILE}")
+        raise LookupError(f"no '{BLADE_DB_TABLE}' table in {_blade_db_found and _blade_db_found[0]}")
     names = [c['name'] for c in cols]
     key = 'bade_id' if 'bade_id' in names else 'blade_id' if 'blade_id' in names else \
         next((c['name'] for c in cols if c['pk']), names[0])
@@ -5250,10 +5314,11 @@ def blade_db_schema():
         conn = _blade_db_open()
         try:
             cols, key = _blade_db_columns(conn)
-            n = conn.execute('SELECT COUNT(*) FROM blades').fetchone()[0]
+            n = conn.execute(f'SELECT COUNT(*) FROM {_bt()}').fetchone()[0]
         finally:
             conn.close()
-        return jsonify({'success': True, 'key': key, 'columns': cols, 'count': n, 'file': BLADE_DB_FILE})
+        return jsonify({'success': True, 'key': key, 'columns': cols, 'count': n,
+                        'file': _blade_db_found[0], 'table': BLADE_DB_TABLE})
     except Exception as e:
         return jsonify({'success': False, 'message': str(e)})
 
@@ -5288,12 +5353,12 @@ def blade_db_save():
                 row[k] = _blade_db_value(by[k], v)
             except (TypeError, ValueError):
                 return jsonify({'success': False, 'message': f"{by[k]['label']}: '{v}' is not a number"}), 400
-        exists = conn.execute(f'SELECT 1 FROM blades WHERE "{key}"=?', (bid,)).fetchone() is not None
+        exists = conn.execute(f'SELECT 1 FROM {_bt()} WHERE "{key}"=?', (bid,)).fetchone() is not None
         if exists and not data.get('overwrite'):
             return jsonify({'success': False, 'exists': True,
                             'message': f"Blade '{bid}' is already in the database"}), 409
         try:                                   # keep the state before this write
-            dst = sqlite3.connect(BLADE_DB_BACKUP)
+            dst = sqlite3.connect(_os.path.join(_os.path.dirname(_blade_db_found[0]), BLADE_DB_BACKUP))
             conn.backup(dst)
             dst.close()
         except Exception as e:
@@ -5301,13 +5366,13 @@ def blade_db_save():
         names = list(row)
         if exists:
             if names:
-                conn.execute('UPDATE blades SET ' + ', '.join(f'"{n}"=?' for n in names) + f' WHERE "{key}"=?',
+                conn.execute(f'UPDATE {_bt()} SET ' + ', '.join(f'"{n}"=?' for n in names) + f' WHERE "{key}"=?',
                              [row[n] for n in names] + [bid])
         else:
-            conn.execute(f'INSERT INTO blades ("{key}"' + ''.join(f', "{n}"' for n in names) + ') VALUES (?'
+            conn.execute(f'INSERT INTO {_bt()} ("{key}"' + ''.join(f', "{n}"' for n in names) + ') VALUES (?'
                          + ', ?' * len(names) + ')', [bid] + [row[n] for n in names])
         conn.commit()
-        saved = dict(conn.execute(f'SELECT * FROM blades WHERE "{key}"=?', (bid,)).fetchone())
+        saved = dict(conn.execute(f'SELECT * FROM {_bt()} WHERE "{key}"=?', (bid,)).fetchone())
         msg = (f"Updated blade '{bid}'" if exists else f"Added blade '{bid}'") + ' in the database'
         print(f'💾 {msg}: ' + ', '.join(f'{k}={v}' for k, v in row.items()))
         return jsonify({'success': True, 'message': msg, 'created': not exists, 'blade': saved,
@@ -5322,9 +5387,12 @@ def blade_db_save():
 def get_blade(blade_id):
     import sqlite3
     try:
-        conn=sqlite3.connect("blade_database.sqlite"); conn.row_factory=sqlite3.Row
-        cur=conn.cursor(); cur.execute("SELECT * FROM blades WHERE bade_id=?",(blade_id,))
-        row=cur.fetchone(); conn.close()
+        conn=_blade_db_open()
+        try:
+            cols, key = _blade_db_columns(conn)
+            row=conn.execute(f'SELECT * FROM {_bt()} WHERE "{key}"=?',(blade_id,)).fetchone()
+        finally:
+            conn.close()
         if row: return jsonify({"success":True,"blade":dict(row)})
         return jsonify({"success":False,"message":f"Blade '{blade_id}' not found"})
     except Exception as e: return jsonify({"success":False,"message":str(e)})
@@ -8207,6 +8275,69 @@ def _program_ip(data=None):
     return ip
 
 
+def _workcell():
+    """Tools + TCPs from the DART-Studio .rcm next to this backend (newest if several).
+    Returns (workcell dict or None, message)."""
+    import glob
+    here = _os.path.dirname(_os.path.abspath(__file__))
+    files = sorted(glob.glob(_os.path.join(here, '*.rcm')), key=_os.path.getmtime, reverse=True)
+    if not files:
+        return None, 'no .rcm file next to the backend (copy your DART-Studio project .rcm here)'
+    try:
+        import rcm_reader
+        wc = rcm_reader.workcell(files[0])
+        wc['file'] = _os.path.basename(files[0])
+        return wc, None
+    except Exception as e:
+        return None, f'{_os.path.basename(files[0])}: {e}'
+
+
+PROGRAM_SETTINGS_FILE = 'program_settings.json'
+
+
+def _program_settings():
+    try:
+        with open(PROGRAM_SETTINGS_FILE) as f:
+            return _json.load(f)
+    except Exception:
+        return {}
+
+
+def _program_tool(wc):
+    """Tool chosen on the dashboard; else the one ticked in DART-Studio; else None
+    (the controller keeps its current tool)."""
+    names = [t['name'] for t in (wc or {}).get('tools', [])]
+    choice = _program_settings().get('tool')
+    if choice in names:
+        return choice
+    for t in (wc or {}).get('tools', []):
+        if t.get('selected'):
+            return t['name']
+    return None
+
+
+@app.route('/api/program/settings', methods=['POST'])
+def program_settings_save():
+    """{"tool": name or ""}: the tool (payload) selected when the program starts."""
+    data = request.json or {}
+    st = _program_settings()
+    st['tool'] = (data.get('tool') or '').strip() or None
+    try:
+        with open(PROGRAM_SETTINGS_FILE, 'w') as f:
+            _json.dump(st, f, indent=2)
+    except Exception as e:
+        return jsonify({'success': False, 'message': f'could not save {PROGRAM_SETTINGS_FILE}: {e}'}), 500
+    print(f"🔧 Robot program: tool at start = {st['tool'] or 'keep the controller tool'}")
+    return jsonify({'success': True, 'tool': st['tool']})
+
+
+def _program_tcp(text):
+    """The TCP the program selects first (set_tcp("...")), used as the starting TCP."""
+    import re as _re
+    m = _re.search(r'set_tcp\(\s*["\']([^"\']+)["\']\s*\)', text)
+    return m.group(1) if m else None
+
+
 def _program_file_info():
     if not _os.path.isfile(PROGRAM_FILE):
         return {'file': _os.path.basename(PROGRAM_FILE), 'file_exists': False}
@@ -8223,6 +8354,13 @@ def program_status():
         out = d.status()
     out.update(_program_file_info())
     out['default_ip'] = _program_ip()
+    wc, why = _workcell()
+    tcp = _program_tcp(open(PROGRAM_FILE, encoding='utf-8', errors='replace').read()) if _os.path.isfile(PROGRAM_FILE) else None
+    out['workcell'] = ({'file': wc['file'], 'model': wc.get('model'),
+                        'tools': [{'name': t['name'], 'weight_kg': t['weight_kg']} for t in wc['tools']],
+                        'tcps': [t['name'] for t in wc['tcps']], 'tcp': tcp,
+                        'tool': _program_tool(wc)} if wc else None)
+    out['workcell_error'] = why
     return jsonify(out)
 
 
@@ -8250,9 +8388,17 @@ def program_run():
     if not _os.path.isfile(PROGRAM_FILE):
         return jsonify({'success': False, 'message': f'{_os.path.basename(PROGRAM_FILE)} not found next to the backend'}), 400
     text, info = _drl_mod.prepare_program(PROGRAM_FILE)
+    wc, why = _workcell()
+    tcp = _program_tcp(text)
+    if wc and tcp and tcp not in [t['name'] for t in wc['tcps']]:
+        return jsonify({'success': False, 'message': f"{PROGRAM_FILE and _os.path.basename(PROGRAM_FILE)} uses TCP '{tcp}', "
+                                                     f"which is not in {wc['file']}"}), 400
+    tool = _program_tool(wc)
     print(f"▶ Robot program: starting {info['file']} ({info['lines']} lines, modified {info['modified']}) on {ip}"
+          + (f" with {wc['file']} (TCP {tcp}, tool {tool or 'unchanged'})" if wc else f' — {why}')
           + (' — taking control without the pendant' if data.get('force') else ''))
-    res = d.run(text, ip, info, force=bool(data.get('force')))
+    res = d.run(text, ip, info, force=bool(data.get('force')), workcell=wc, tcp=tcp if wc else None,
+                tool=tool if wc else None)
     print(('✓ ' if res['success'] else '✗ ') + res['message'])
     return jsonify(res), (200 if res['success'] else 409)
 

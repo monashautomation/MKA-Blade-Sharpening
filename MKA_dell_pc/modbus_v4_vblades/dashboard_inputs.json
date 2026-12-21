@@ -3,7 +3,7 @@
   "robotIP": "192.168.100.138",
   "robotPort": "502",
   "unitID": "1",
-  "dbBladeID": "Load from Database Blade ID",
+  "dbBladeID": "A129",
   "bayID": "1",
   "grinderID": "1",
   "angle": "30",
@@ -18,12 +18,12 @@
   "detectionX": "2.5",
   "detectionY": "1.8",
   "detectionStatus": "0",
-  "dbDepth1": "",
-  "dbDepth2": "",
-  "dbThickness": "",
-  "dbTipAngle": "",
-  "dbReachAngle": "",
-  "dbDepthOfCut": ""
+  "dbDepth1": "1.25",
+  "dbDepth2": "\u2014",
+  "dbThickness": "\u2014",
+  "dbTipAngle": "1",
+  "dbReachAngle": "30",
+  "dbDepthOfCut": "\u2014"
  },
- "rev": 38
+ "rev": 45
 }
